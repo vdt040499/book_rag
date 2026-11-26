@@ -127,3 +127,72 @@ def test_tree_node_summary_uses_shared_language_helpers():
 
     assert tns.get_language_name is pf.get_language_name
     assert tns.summary_language is pf.summary_language
+
+
+KG_TEMPLATE_NAMES = [
+    "ENTITY_EXTRACTION",
+    "TABLE_ENTITY_EXTRACTION",
+    "TABLE_DESCRIPTION_EXTRACTION",
+    "TABLE_BODY_EXTRACTION",
+    "IMAGE_ENTITY_EXTRACTION",
+    "EQUATION_ENTITY_EXTRACTION",
+    "SECTION_ENTITY_EXTRACTION",
+]
+
+
+def test_kg_language_rule_forces_english_without_touching_placeholders():
+    import re
+    import Core.prompts.kg_prompt as kp
+    from Core.prompts.language_rule import kg_language_rule
+
+    for name in KG_TEMPLATE_NAMES:
+        template = getattr(kp, name)
+        assert kg_language_rule(template, True) == template
+        english = kg_language_rule(template, False)
+        assert not re.search(r"same language|match the language", english, re.IGNORECASE), name
+        assert english.count("{") == template.count("{"), name
+
+
+def _make_kg_extractor(flags):
+    from Core.pipelines.kg_extractor import KGExtractor
+
+    ext = KGExtractor.__new__(KGExtractor)
+    ext.flags = flags
+    ext.cfg_graph = SimpleNamespace(max_entity_name_words=4, max_entity_name_chars=120)
+    return ext
+
+
+def _kg_res():
+    from Core.Index.Graph import Entity, Relationship
+
+    return {
+        "entities": [
+            Entity(entity_name="Chốt sale", entity_type="concept", description="x"),
+            Entity(entity_name="một tên thực thể rất dài quá mức cho phép", entity_type="concept", description="y"),
+            Entity(entity_name="Khách hàng", entity_type="person", description="z"),
+        ],
+        "relations": [
+            Relationship(src_entity_name="Chốt sale", tgt_entity_name="Khách hàng",
+                         relation_name="Tác Động Đến!!", description="d"),
+        ],
+    }
+
+
+def test_res_repair_noise_filter_and_relation_normalization_follow_c3():
+    on = _make_kg_extractor(PolyBookConfig()).res_repair(_kg_res())
+    off = _make_kg_extractor(PolyBookConfig(c3_robust_retrieval=False)).res_repair(_kg_res())
+
+    on_names = {e.entity_name for e in on["entities"]}
+    off_names = {e.entity_name for e in off["entities"]}
+    assert "một tên thực thể rất dài quá mức cho phép" not in on_names
+    assert "một tên thực thể rất dài quá mức cho phép" in off_names
+    assert on["relations"][0].relation_name == "tác_động_đến"
+    assert off["relations"][0].relation_name == "Tác Động Đến!!"
+
+
+def test_kg_extractor_default_flags_and_llm_extractor_language():
+    from Core.pipelines.kg_extractor import LLMExtractor
+
+    graph_cfg = SimpleNamespace(max_gleaning=0, image_description_force=False)
+    assert LLMExtractor(graph_config=graph_cfg, llm=None).language_sync is True
+    assert LLMExtractor(graph_config=graph_cfg, llm=None, language_sync=False).language_sync is False

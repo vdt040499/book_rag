@@ -107,6 +107,7 @@ def build_knowledge_graph(tree: DocumentTree, cfg: SystemConfig):
         vlm=vlm,
         save_path=cfg.save_path,
         force_rebuild=cfg.graph.force_reextract_kg,
+        polybook=cfg.polybook,
     )
     kg_refiner = KGRefiner(
         llm=llm,

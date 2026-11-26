@@ -3,6 +3,8 @@ from Core.provider.vlm import VLM
 from Core.configs.graph_config import GraphConfig
 from Core.Index.Graph import Entity, Relationship, SetEncoder
 from Core.Index.Tree import TreeNode, NodeType
+from Core.configs.polybook_config import PolyBookConfig
+from Core.prompts.language_rule import kg_language_rule
 from Core.prompts.kg_prompt import (
     DEFAULT_ENTITY_TYPES,
     ENTITY_EXTRACTION,
@@ -38,7 +40,7 @@ from Core.utils.table_utils import (
 from abc import ABC, abstractmethod
 import spacy
 import textacy.extract
-from typing import List, Dict, Tuple, Any, Union, final
+from typing import List, Dict, Tuple, Any, Union, Optional, final
 import logging
 import re
 import json
@@ -299,10 +301,13 @@ class LLMExtractor(BaseExtractor):
         graph_config: GraphConfig,
         llm: LLM,
         vlm: VLM = None,
+        language_sync: bool = True,
     ):
         self.llm = llm
         self.max_gleaning = graph_config.max_gleaning
         self.graph_config: GraphConfig = graph_config
+        # C2: keep "same language" rules when on; force English output when off.
+        self.language_sync = language_sync
         if self.graph_config.image_description_force:
             self.vlm = vlm
         else:
@@ -327,6 +332,7 @@ class LLMExtractor(BaseExtractor):
         """
         context = self._build_context_for_entity_extraction(chunk_text)
         prompt = ENTITY_EXTRACTION.format(**context)
+        prompt = kg_language_rule(prompt, self.language_sync)
 
         working_memory = Memory()
 
@@ -467,6 +473,7 @@ class LLMExtractor(BaseExtractor):
             entity_types=",".join(DEFAULT_ENTITY_TYPES),
             input_json=input_json_str,  # 假设 prompt 现在的占位符是 input_text
         )
+        prompt = kg_language_rule(prompt, self.language_sync)
 
         llm_entities_raw = []
         try:
@@ -603,6 +610,7 @@ class LLMExtractor(BaseExtractor):
                 entity_types=",".join(DEFAULT_ENTITY_TYPES),
                 input_json=input_json_str,
             )
+            prompt = kg_language_rule(prompt, self.language_sync)
             prompts.append(prompt)
 
         return prompts
@@ -718,6 +726,7 @@ class LLMExtractor(BaseExtractor):
             image_description=image_description,
             entity_types=",".join(DEFAULT_ENTITY_TYPES),
         )
+        prompt = kg_language_rule(prompt, self.language_sync)
         try:
             res: Union[None | EntityExtractionResult] = self.vlm.generate_json(
                 prompt_or_memory=prompt,
@@ -795,6 +804,7 @@ class LLMExtractor(BaseExtractor):
         latex_text = node.meta_info.content
         try:
             prompt = EQUATION_ENTITY_EXTRACTION.format(formula_latex_code=latex_text)
+            prompt = kg_language_rule(prompt, self.language_sync)
             res: Union[None | FormulaExtractionResult] = self.llm.get_json_completion(
                 prompt, schema=FormulaExtractionResult
             )
@@ -895,6 +905,7 @@ class LLMExtractor(BaseExtractor):
         prompt = SECTION_ENTITY_EXTRACTION.format(
             input_json=input_json, entity_types=",".join(DEFAULT_ENTITY_TYPES)
         )
+        prompt = kg_language_rule(prompt, self.language_sync)
         try:
             res = self.llm.get_json_completion(prompt=prompt, schema=ExtractionResult)
             if res is None:
@@ -942,13 +953,20 @@ class KGExtractor:
         save_path: str = None,
         # force_rebuild: bool = True,
         force_rebuild: bool = False,
+        polybook: Optional[PolyBookConfig] = None,
     ):
         self.cfg_graph = cfg_graph
+        self.flags = polybook or PolyBookConfig()
         extractor_type = cfg_graph.extractor_type
         if extractor_type == "local":
             self.extractor = LocalExtractor(cfg_graph.local_model_name)
         elif extractor_type == "llm":
-            self.extractor = LLMExtractor(graph_config=cfg_graph, llm=llm, vlm=vlm)
+            self.extractor = LLMExtractor(
+                graph_config=cfg_graph,
+                llm=llm,
+                vlm=vlm,
+                language_sync=self.flags.c2_language_sync,
+            )
 
         self.save_path = os.path.join(save_path, "kg_extractor_res")
         if force_rebuild and os.path.exists(self.save_path):
@@ -1047,7 +1065,8 @@ class KGExtractor:
             entity.entity_name = _clean_name(entity.entity_name)
             entity.entity_type = entity.entity_type.upper()
             entity.entity_type = entity.entity_type.replace(" ", "_")
-            if self._is_noisy_entity(entity):
+            # C3: drop noisy entities (overlong names, sentence-like titles).
+            if self.flags.c3_robust_retrieval and self._is_noisy_entity(entity):
                 continue
             cleaned_entities.append(entity)
 
@@ -1074,7 +1093,9 @@ class KGExtractor:
         for relation in res.get("relations", []):
             src_name = _clean_name(relation.src_entity_name)
             tgt_name = _clean_name(relation.tgt_entity_name)
-            relation.relation_name = _normalize_relation_name(relation.relation_name)
+            # C3: normalize relation names (snake_case, unicode-safe, <=60 chars).
+            if self.flags.c3_robust_retrieval:
+                relation.relation_name = _normalize_relation_name(relation.relation_name)
             relation.description = _clean_kg_text(relation.description)
             if not relation.relation_name:
                 relation.relation_name = _derive_relation_name(
@@ -1215,7 +1236,7 @@ class KGExtractor:
         res = self.res_repair(kg)
 
         # Force Vietnamese descriptions for title-related entities when source title is Vietnamese.
-        if _contains_vietnamese(node.meta_info.content):
+        if self.flags.c2_language_sync and _contains_vietnamese(node.meta_info.content):
             parent_title = ""
             if len(title_path) > 1:
                 parent_title = title_path[-2].meta_info.content
