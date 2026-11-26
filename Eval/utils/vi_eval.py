@@ -31,9 +31,17 @@ def normalize_vi(text: Any) -> str:
 _NA_NORMALIZED = tuple(normalize_vi(p) for p in NOT_ANSWERABLE_PHRASES)
 
 
-def is_not_answerable(text: Any) -> bool:
+_CONTRAST_MARKERS = frozenset({"nhưng", "tuy", "however", "but"})
+
+
+def is_not_answerable(text: Any, max_words: int = 15) -> bool:
     normalized = normalize_vi(text)
-    return any(phrase in normalized for phrase in _NA_NORMALIZED)
+    if not normalized:
+        return False
+    words = normalized.split()
+    if len(words) > max_words or _CONTRAST_MARKERS.intersection(words):
+        return False
+    return any(normalized.startswith(phrase) for phrase in _NA_NORMALIZED)
 
 
 def _as_list(value: Any) -> List[str]:
@@ -70,7 +78,7 @@ def _to_float(value: Any) -> Optional[float]:
 
 def score_answer(gold: Any, pred: Any, answer_format: str) -> float:
     """MMLongBench-style accuracy with Vietnamese normalization."""
-    gold_na = answer_format == "None" or is_not_answerable(gold)
+    gold_na = answer_format == "None" or normalize_vi(gold) == normalize_vi(NOT_ANSWERABLE)
     pred_na = is_not_answerable(pred)
     if gold_na:
         return float(pred_na)

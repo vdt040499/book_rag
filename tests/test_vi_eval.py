@@ -72,3 +72,19 @@ def test_evaluate_items():
     assert recs[0]["em"] == 1.0 and recs[0]["judge_correct"] is True and recs[0]["has_output"] is True
     assert recs[1]["em"] == 0.0 and recs[1]["judge_correct"] is False and recs[1]["has_output"] is False
     assert recs[1]["not_found"] is False
+
+
+def test_not_answerable_prediction_rules():
+    assert is_not_answerable("Không tìm thấy thông tin")
+    assert is_not_answerable("Tài liệu không đề cập đến điều này.")
+    assert is_not_answerable("Not answerable")
+    assert not is_not_answerable("Không tìm thấy ở chương 2, nhưng theo chương 5 là 12")
+    assert not is_not_answerable("Cuốn sách nói: không có thông tin nào là vô giá")
+    long_text = "Không tìm thấy thông tin " + " ".join(["từ"] * 20)
+    assert not is_not_answerable(long_text)
+
+
+def test_gold_containing_phrase_is_not_na():
+    text = "Cuốn sách nói: không có thông tin nào là vô giá"
+    assert score_answer(text, text, "Str") == 1.0
+    assert score_answer(NOT_ANSWERABLE, "Not answerable", "Str") == 1.0
