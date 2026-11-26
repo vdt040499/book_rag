@@ -23,6 +23,18 @@ from Core.provider.TokenTracker import TokenTracker
 log = logging.getLogger(__name__)  # Get logger for main
 
 
+def _redact_secrets(obj):
+    """Return a copy of a config dict with api keys/tokens masked (for logs and snapshots)."""
+    if isinstance(obj, dict):
+        return {
+            k: ("***REDACTED***" if (str(k).lower() in ("api_key", "token", "access_token", "hf_token", "secret", "password") or str(k).lower().endswith("_api_key")) and v else _redact_secrets(v))
+            for k, v in obj.items()
+        }
+    if isinstance(obj, list):
+        return [_redact_secrets(v) for v in obj]
+    return obj
+
+
 def create_args():
     """
     Configures the command-line arguments for the project.
@@ -284,7 +296,7 @@ def setup_logging(save_path: str, config_to_log: SystemConfig):
     log.info(f"Logging initialized. Log file will be saved to: {log_file}")
 
     # Prettify the config output using yaml.dump
-    config_dict = config_to_log.model_dump()
+    config_dict = _redact_secrets(config_to_log.model_dump())
     config_yaml_string = yaml.dump(
         config_dict, allow_unicode=True, default_flow_style=False
     )
@@ -429,7 +441,7 @@ def main():
                 # For indexing, save the general run_config.yaml
                 config_snapshot_path = output_full_path / "run_config.yaml"
                 with open(config_snapshot_path, "w", encoding="utf-8") as f:
-                    yaml.dump(current_config.model_dump(), f, allow_unicode=True)
+                    yaml.dump(_redact_secrets(current_config.model_dump()), f, allow_unicode=True)
                 log.info(f"  - Saved index config snapshot to: {config_snapshot_path}")
 
                 try:
@@ -458,7 +470,7 @@ def main():
                 config_snapshot_path = output_full_path / config_snapshot_filename
 
                 with open(config_snapshot_path, "w", encoding="utf-8") as f:
-                    yaml.dump(current_config.model_dump(), f, allow_unicode=True)
+                    yaml.dump(_redact_secrets(current_config.model_dump()), f, allow_unicode=True)
                 log.info(f"  - Saved RAG config snapshot to: {config_snapshot_path}")
 
                 dataset_name = dataset_cfg.dataset_name

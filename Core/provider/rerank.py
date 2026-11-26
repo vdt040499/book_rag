@@ -1,6 +1,6 @@
 from Core.Index.Graph import Entity
 import torch
-from modelscope import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer  # was modelscope (modelscope.cn rate-limits, e.g. HTTP 403 on Colab)
 from typing import List, Dict, Optional
 import math
 from tqdm import tqdm

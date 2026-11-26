@@ -216,6 +216,7 @@ def generate_tree_node_summary(
             lang_code = tree_index.cfg.mineru.lang if hasattr(tree_index.cfg, 'mineru') else "vi"
             lang_name = get_language_name(lang_code)
 
+            children_len = len(node.children)
             if children_len == 0:
                 # Leaf node, generate summary directly
                 summary_prompt = get_node_summary_prompt(

@@ -41,6 +41,11 @@ def _extract_retry_seconds(exc: Exception) -> Optional[int]:
     if m:
         return max(1, int(float(m.group(1))))
 
+    # Matches Groq: "Please try again in 8.459999999s"
+    m = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)s", msg, flags=re.IGNORECASE)
+    if m:
+        return max(1, int(float(m.group(1)) + 1))
+
     # Matches: "'retryDelay': '49s'"
     m = re.search(r"retryDelay['\"]?\s*:\s*['\"]?(\d+)s", msg, flags=re.IGNORECASE)
     if m:
@@ -160,15 +165,17 @@ class OpenAIController(BaseLLMController):
             else 0.0
         )
         self.base_url = base_url or ""
-        self.supports_chat_template_kwargs = (
-            "generativelanguage.googleapis.com" not in self.base_url.lower()
+        # Hosted providers that reject vLLM-style extras (chat_template_kwargs) and
+        # json_schema "parse": Gemini and Groq. Use plain chat + json_object instead.
+        _url = self.base_url.lower()
+        _no_vllm_extras = (
+            "generativelanguage.googleapis.com" in _url or "api.groq.com" in _url
         )
+        self.supports_chat_template_kwargs = not _no_vllm_extras
         self.supports_penalty_fields = (
-            "generativelanguage.googleapis.com" not in self.base_url.lower()
+            "generativelanguage.googleapis.com" not in _url
         )
-        self.supports_beta_parse = (
-            "generativelanguage.googleapis.com" not in self.base_url.lower()
-        )
+        self.supports_beta_parse = not _no_vllm_extras
 
         if base_url is not None:
             self.client = OpenAI(api_key=llm_config.api_key, base_url=base_url)
@@ -516,6 +523,8 @@ class LLM:
     ) -> str:
         retry = 0
         max_retries = 3
+        rl_retry = 0
+        max_rate_limit_retries = 20
         last_error: Optional[Exception] = None
         while retry < max_retries:
             try:
@@ -526,6 +535,18 @@ class LLM:
             except Exception as e:
                 last_error = e
                 print(f"Error getting completion: {e}")
+
+                # Pure rate limit (e.g. Groq tokens-per-minute): wait and retry the same
+                # request instead of failing the node / falling back to an Ollama that may not exist.
+                if _is_rate_limit_error(e) and not _is_model_unavailable_error(e) and rl_retry < max_rate_limit_retries:
+                    rl_retry += 1
+                    wait_s = _extract_retry_seconds(e) or 30
+                    log.warning(
+                        f"Rate limited (429). Waiting {wait_s}s then retrying "
+                        f"({rl_retry}/{max_rate_limit_retries})."
+                    )
+                    time.sleep(min(wait_s, 120))
+                    continue
 
                 if _is_rate_limit_error(e) or _is_model_unavailable_error(e):
                     if self.fallback_llm is not None:
@@ -598,6 +619,8 @@ class LLM:
     ) -> dict:
         retry = 0
         max_retries = 3
+        rl_retry = 0
+        max_rate_limit_retries = 20
         last_error: Optional[Exception] = None
         while retry < max_retries:
             try:
@@ -608,6 +631,18 @@ class LLM:
             except Exception as e:
                 last_error = e
                 print(f"Error getting JSON completion: {e}")
+
+                # Pure rate limit (e.g. Groq tokens-per-minute): wait and retry the same
+                # request instead of failing the node / falling back to an Ollama that may not exist.
+                if _is_rate_limit_error(e) and not _is_model_unavailable_error(e) and rl_retry < max_rate_limit_retries:
+                    rl_retry += 1
+                    wait_s = _extract_retry_seconds(e) or 30
+                    log.warning(
+                        f"Rate limited (429). Waiting {wait_s}s then retrying "
+                        f"({rl_retry}/{max_rate_limit_retries})."
+                    )
+                    time.sleep(min(wait_s, 120))
+                    continue
 
                 if _is_rate_limit_error(e) or _is_model_unavailable_error(e):
                     if self.fallback_llm is not None:

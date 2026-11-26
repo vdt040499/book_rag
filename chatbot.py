@@ -262,7 +262,9 @@ def main():
         if args.query:
             output_dir = Path(cfg.save_path) / "chat_sessions" / datetime.now().strftime("%Y%m%d_%H%M%S")
             output_dir.mkdir(parents=True, exist_ok=True)
-            answer, retrieved_node_ids = rag_agent.generation(args.query, output_dir / "turn_001")
+            turn_dir = output_dir / "turn_001"
+            turn_dir.mkdir(parents=True, exist_ok=True)  # generation() saves retrieval_res.json here
+            answer, retrieved_node_ids = rag_agent.generation(args.query, turn_dir)
             print(f"\nBot: {answer}")
             if retrieved_node_ids:
                 print(f"Retrieved nodes: {retrieved_node_ids}")

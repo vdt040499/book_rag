@@ -1,0 +1,82 @@
+# Config cho Google Colab (1 GPU T4) + LLM qua Groq.
+# api_key để "GROQ_API_KEY_PLACEHOLDER": notebook colab_run.ipynb sẽ thay bằng key thật
+# (lấy từ Colab Secrets) vào bản sao config, KHÔNG sửa file này.
+
+pdf_path: TODO   # main.py tự gán từ dataset
+save_path: TODO  # main.py tự gán từ dataset
+
+llm:
+  model_name: openai/gpt-oss-120b   # nếu bị 429 thì đổi sang openai/gpt-oss-20b; tên hợp lệ: GET api.groq.com/openai/v1/models
+  api_key: GROQ_API_KEY_PLACEHOLDER
+  api_base: https://api.groq.com/openai/v1
+  backend: openai
+  max_tokens: 4096
+  temperature: 0.1
+  frequency_penalty: 0.0
+  presence_penalty: 0.0
+  max_workers: 2   # Groq free tier giới hạn RPM/TPM; tăng nếu không bị 429
+
+# Không dùng VLM (image_description_force: False) nên mục này không được gọi.
+vlm:
+  model_name: unused
+  api_key: unused
+  api_base: http://localhost:8000/v1
+  temperature: 0.1
+  max_tokens: 6000
+  backend: gpt
+
+index:
+  chunk_size: 512
+  overlap: 50
+
+mineru:
+  backend: pipeline   # nhẹ hơn vlm-transformers, hợp T4
+  method: auto
+  lang: en            # đổi thành vi cho sách tiếng Việt (kiểm tra MinerU hỗ trợ)
+
+tree:
+  node_keywords: False
+  node_summary: True
+
+graph:
+  extractor_type: "llm"
+  local_model_name: "en_core_web_sm"
+  image_description_force: False   # tắt để khỏi cần VLM
+  max_gleaning: 0
+  refine_type: "advanced"
+  embedding_config:
+    model_name: Qwen/Qwen3-Embedding-0.6B
+    backend: local
+    max_length: 4096
+    device: "cuda:0"
+  reranker_config:
+    model_name: Qwen/Qwen3-Reranker-0.6B
+    max_length: 4096
+    device: "cuda:0"
+    backend: local
+
+vdb:
+  mm_embedding: True
+  vdb_dir_name: "Tree_vdb"
+  collection_name: "TreeVDB"
+  embedding_config:
+    model_name: Alibaba-NLP/gme-Qwen2-VL-2B-Instruct
+    device: "cuda:0"
+
+rag_force_reprocess: False
+
+rag:
+  strategy: gbc
+  variant: standard
+  topk: 10
+  sim_threshold: 0.3
+  select_depth: 2
+  max_retry: 2
+  reranker_config:
+    model_name: Qwen/Qwen3-Reranker-0.6B
+    max_length: 4096
+    device: "cuda:0"
+    backend: local
+  mm_reranker_config:
+    model_name: Alibaba-NLP/gme-Qwen2-VL-2B-Instruct
+    device: "cuda:0"

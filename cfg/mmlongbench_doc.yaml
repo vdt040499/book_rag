@@ -1,3 +1,3 @@
-dataset_path: d:/LuanVan/BookRAG/cfg/mmlongbench_doc_dataset.json
-working_dir: d:/LuanVan/BookRAG/outputs/mmlongbench_doc
+dataset_path: /Users/tanvo/Documents/PROJECTS/PolyBookRAG/cfg/mmlongbench_doc_dataset.json
+working_dir: /Users/tanvo/Documents/PROJECTS/PolyBookRAG/outputs/mmlongbench_doc
 dataset_name: MMLongBench-Doc

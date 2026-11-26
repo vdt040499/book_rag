@@ -204,3 +204,7 @@ test/
 /Scripts/cfg/MMLongBench.yaml
 /Scripts/cfg/Qasper.yaml
 /outputs
+
+# local datasets / outputs
+data/
+outputs/
