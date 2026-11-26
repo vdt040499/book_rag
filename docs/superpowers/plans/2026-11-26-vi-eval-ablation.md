@@ -1256,6 +1256,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ### Task 7: Client JSON (Gemini/Groq) và LLM-judge
 
+> **Ghi chú (sau review):** code của `evaluate.py`/`vi_judge.py` bên dưới đã được sửa trong repo (glob `eval_{dataset_name}_gbc*`, `DEFAULT_DATASET_NAME`, cache key có model, ghi cache atomic). Repo là nguồn đúng; đoạn code trong plan chỉ là bản gốc.
+
 **Files:**
 - Create: `Eval/utils/openai_json.py`, `Eval/utils/vi_judge.py`, `Scripts/vi_eval/__init__.py`, `Scripts/vi_eval/evaluate.py`, `tests/test_vi_judge.py`
 
@@ -1269,8 +1271,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `JudgeResult(extracted: str, correct: bool, reason: str)`
   - `VietnameseJudge(client, model, cache_path, chat=chat_json)` với method `.judge(question, gold, prediction, answer_format) -> JudgeResult`
   - `DEFAULT_JUDGE_MODEL = "llama-3.3-70b-versatile"`
-  - `collect_results(variant_dir: Path, dataset_stem: str) -> list[dict]`
-  - `evaluate_variant(variant_dir: Path, dataset_stem: str, judge) -> Path` (ghi ra `<variant_dir>/eval_vi.json`)
+  - `DEFAULT_DATASET_NAME = "sach_vi_qa"`
+  - `collect_results(variant_dir: Path, dataset_name: str) -> list[dict]` (glob `*/eval_{dataset_name}_gbc*/final_results.json`; raise `FileNotFoundError` if nothing matches)
+  - `evaluate_variant(variant_dir: Path, dataset_name: str, judge) -> Path` (ghi ra `<variant_dir>/eval_vi.json`)
 
 - [ ] **Step 1: Viết test thất bại**
 
@@ -2250,7 +2253,7 @@ def _make_doc(root: Path) -> Path:
     for name in ["tree.pkl", "tree.json", "graph_data.json", "indexing_stats.json",
                  "run_config.yaml", "vdb_processing_status.json"]:
         (doc / name).write_text("x")
-    for name in ["kg_extractor_res", "kg_vdb", "Tree_vdb", "eval_sach_vi_qa_dataset_gbc", "logs"]:
+    for name in ["kg_extractor_res", "kg_vdb", "Tree_vdb", "eval_sach_vi_qa_gbc_standard", "logs"]:
         (doc / name).mkdir()
     return doc
 
@@ -2355,6 +2358,7 @@ from typing import Callable, Dict, List, Optional
 import yaml
 
 from Core.configs.polybook_config import PolyBookConfig
+from Scripts.vi_eval.evaluate import DEFAULT_DATASET_NAME
 
 VARIANT_FLAGS: Dict[str, PolyBookConfig] = {
     "full": PolyBookConfig(),
@@ -2385,7 +2389,7 @@ BUILD_ORDER: List[BuildStep] = [
 
 # Always removed from a copied doc dir: parent's RAG results, stats, logs, config snapshot.
 ALWAYS_CLEAN = ("eval_*", "indexing_stats.json", "logs", "run_config.yaml")
-DATASET_NAME = "sach_vi_qa"
+DATASET_NAME = DEFAULT_DATASET_NAME  # dataset_name in the generated dataset YAML; names the eval_<name>_gbc_<variant> dirs
 ACTIVE_DATASET_FILE = "active_dataset.txt"
 
 
@@ -2515,7 +2519,7 @@ class Runner:
         items = json.loads(self.dataset_path.read_text(encoding="utf-8"))
         items = filter_dataset(items, self.docs_filter, self.max_q)
         self.docs = sorted({i["doc_uuid"] for i in items})
-        self.dataset_stem = self.dataset_path.stem
+        self.dataset_name = DATASET_NAME
 
         configs = self.out / "configs"
         configs.mkdir(parents=True, exist_ok=True)
@@ -2589,7 +2593,7 @@ class Runner:
         start = time.time()
         try:
             judge = self.judge_factory(self.out / "judge_cache.json")
-            evaluate_variant(self.out / variant, self.dataset_stem, judge)
+            evaluate_variant(self.out / variant, self.dataset_name, judge)
             self.record(variant, "eval", "ok", seconds=time.time() - start)
         except Exception as exc:
             self.log(f"[{variant}:eval] FAILED: {exc}")
@@ -2673,7 +2677,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Create: `Scripts/vi_eval/report.py`, `tests/test_vi_report.py`
 
 **Interfaces:**
-- Consumes: `paired_bootstrap_ci` (Task 6); các file `<out>/<variant>/eval_vi.json` (Task 7), `<out>/configs/<stem>.json` và `<out>/run_status.json` (Task 9); các file sẵn có `<doc>/indexing_stats.json`, `<doc>/eval_<stem>_gbc/token_cost.json`, `<doc>/logs/*.log`
+- Consumes: `paired_bootstrap_ci` (Task 6); các file `<out>/<variant>/eval_vi.json` (Task 7), `<out>/configs/<stem>.json` và `<out>/run_status.json` (Task 9); các file sẵn có `<doc>/indexing_stats.json`, `<doc>/eval_<dataset_name>_gbc_<variant>/token_cost.json`, `<doc>/logs/*.log`
 - Produces:
   - `QTYPES`
   - `accuracy_rows(evals: dict[str, list[dict]]) -> list[dict]`
@@ -2681,7 +2685,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `not_found_rate(recs) -> float`
   - `completion_row(recs, n_expected) -> dict`
   - `c4_log_counts(variant_dir) -> dict`
-  - `cost_row(variant_dir, dataset_stem) -> dict`
+  - `cost_row(variant_dir, dataset_name) -> dict`
   - `md_table(headers, rows) -> str`
   - `build_report(out_root) -> tuple[str, list[dict]]` (markdown, các dòng CSV)
 
@@ -2752,8 +2756,8 @@ def test_c4_log_counts(tmp_path):
 
 def test_cost_row(tmp_path):
     doc = tmp_path / "book"
-    (doc / "eval_ds_gbc").mkdir(parents=True)
-    (doc / "eval_ds_gbc" / "token_cost.json").write_text(json.dumps(
+    (doc / "eval_ds_gbc_standard").mkdir(parents=True)
+    (doc / "eval_ds_gbc_standard" / "token_cost.json").write_text(json.dumps(
         {"rag_cost": {"total_tokens": 1000}, "time": 20.0}))
     (doc / "indexing_stats.json").write_text(json.dumps(
         {"build_tree_time": 100.0, "build_kg_time": 50.0,
@@ -2798,6 +2802,7 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 from Eval.utils.vi_eval import paired_bootstrap_ci
+from Scripts.vi_eval.evaluate import DEFAULT_DATASET_NAME
 
 QTYPES = ["single", "multi", "global", "unanswerable"]
 GROUPS = ["all"] + QTYPES
@@ -2878,14 +2883,14 @@ def _sum_key(obj, key: str) -> int:
     return 0
 
 
-def cost_row(variant_dir: Path, dataset_stem: str) -> dict:
+def cost_row(variant_dir: Path, dataset_name: str) -> dict:
     index_time = index_tokens = rag_tokens = 0
     rag_time = 0.0
     for stats_file in Path(variant_dir).glob("*/indexing_stats.json"):
         stats = json.loads(stats_file.read_text(encoding="utf-8"))
         index_time += float(stats.get("build_tree_time", 0)) + float(stats.get("build_kg_time", 0))
         index_tokens += _sum_key(stats.get("token_stage_history", {}), "total_tokens")
-    for cost_file in Path(variant_dir).glob(f"*/eval_{dataset_stem}_gbc/token_cost.json"):
+    for cost_file in Path(variant_dir).glob(f"*/eval_{dataset_name}_gbc*/token_cost.json"):
         cost = json.loads(cost_file.read_text(encoding="utf-8"))
         rag_tokens += _sum_key(cost.get("rag_cost", {}), "total_tokens")
         rag_time += float(cost.get("time", 0))
@@ -2926,7 +2931,6 @@ def build_report(out_root: Path, with_c1_length: bool = False) -> Tuple[str, Lis
     else:
         candidates = sorted(configs.glob("*.json"))
         dataset_file = candidates[0] if candidates else None
-    dataset_stem = dataset_file.stem if dataset_file else "sach_vi_qa_dataset"
     n_expected = len(json.loads(dataset_file.read_text(encoding="utf-8"))) if dataset_file else 0
 
     evals = {}
@@ -2949,7 +2953,7 @@ def build_report(out_root: Path, with_c1_length: bool = False) -> Tuple[str, Lis
     parts += ["## 3. Tỷ lệ \"không tìm thấy\" trên câu trả lời được (%)", "",
               md_table(["variant", "not_found"], [[v, not_found_rate(evals[v])] for v in variants]), ""]
 
-    costs = {v: cost_row(out_root / v, dataset_stem) for v in variants}
+    costs = {v: cost_row(out_root / v, DEFAULT_DATASET_NAME) for v in variants}
     parts += ["## 4. Chi phí", "",
               "Chi phí offline của biến thể con chỉ tính phần build thêm so với biến thể cha (spec §5.2).", "",
               md_table(["variant", "index_time_s", "index_tokens", "rag_time_s", "rag_tokens",
