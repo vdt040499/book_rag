@@ -252,3 +252,11 @@ Repo chưa có test suite. Sub-project này thêm `pytest` và các test sau, t�
 | ~100 câu là ít, chênh lệch có thể là nhiễu | Báo cáo khoảng tin cậy bootstrap, không kết luận khi khoảng tin cậy chứa 0 |
 | Baseline không phải code gốc 100% | Ghi rõ trong báo cáo (§4.3) |
 | `data/sach/` trên máy local hiện đang trống | Copy 20 PDF vào `data/sach/` trước bước 2. Dataset YAML/JSON do script sinh ra dùng đường dẫn tương đối với gốc repo, nên mọi lệnh phải chạy từ gốc repo. Runner kiểm tra `os.getcwd()` và báo lỗi sớm nếu chạy sai thư mục |
+
+### 9.1 Giới hạn thực nghiệm
+
+- Hiệu ứng C1 trong GBC đến từ bước rerank (`gbc_retrieval.text_reranker`), không phải từ `Tree_vdb` (GBC chỉ dùng `entity_vdb`). Do đó `no_c1` build lại vdb chỉ để giữ nhất quán, và "độ dài embed" trong báo cáo mô tả nội dung dùng khi rerank.
+- Biến thể `no_c2` build lại cả cây (kể cả `pdf_refiner`/outline dùng LLM), nên nhiễu không tất định bị trộn lẫn với hiệu ứng C2.
+- EM/F1 của `no_c2`/`baseline` bị ảnh hưởng bởi ngôn ngữ câu trả lời (judge không ép `extracted` cùng ngôn ngữ với đáp án chuẩn). Dùng Judge-Acc làm số chính.
+- Nếu index của một sách trong một biến thể chưa hoàn tất, runner bỏ qua rag/eval của cả biến thể đó (và hậu duệ). Cách xử lý: chạy lại, hoặc loại sách đó bằng `--docs`.
+- `failed_steps` đếm dòng log, không phải số bước thất bại duy nhất.

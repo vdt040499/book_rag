@@ -40,6 +40,16 @@ import logging
 log = logging.getLogger(__name__)
 
 
+def warn_if_default_flags(gbc_index) -> None:
+    """Warn when PolyBook flags silently fall back to all-on (no config/polybook)."""
+    config = getattr(gbc_index, "config", None)
+    if config is None or not hasattr(config, "polybook"):
+        log.warning(
+            "GBC index has no config.polybook block; PolyBook flags default to all-on "
+            "(full PolyBookRAG). Ablation variants may not be applied."
+        )
+
+
 class GBCRAG(BaseRAG):
     """
     GBC RAG (Graph-Based Contextual Retrieval Augmented Generation) class.
@@ -66,6 +76,7 @@ class GBCRAG(BaseRAG):
             raise ValueError("GBC index must be provided for GBCRAG.")
         self.gbc_index = gbc_index
         # PolyBookRAG feature flags (C1–C3), read from the index's SystemConfig.
+        warn_if_default_flags(gbc_index)
         self.flags = polybook_flags(getattr(gbc_index, "config", None))
         self.embedder = self.gbc_index.embedder if self.gbc_index else None
         self.reranker = TextRerankerProvider(
@@ -528,9 +539,13 @@ class GBCRAG(BaseRAG):
             self.llm_section_selection(query, tree_nodes, iter_context)
 
         if not iter_context.retrieval_sec_ids:
-            # Only reachable with C3 disabled (no root fallback).
-            log.warning("No section selected and C3 disabled: retrieval context is empty.")
-            return
+            # Reachable with C3 on (llm_section_selection can return early with no
+            # sections/links) or off (no root fallback in selection).
+            if not self.flags.c3_robust_retrieval:
+                log.warning("No section selected and C3 disabled: retrieval context is empty.")
+                return
+            log.warning("No section selected. Falling back to root section retrieval.")
+            iter_context.retrieval_sec_ids = [self.gbc_index.TreeIndex.root_node.index_id]
 
         # 4. Graph-based retrieval on subgraph projected by the subtree (Select Section)
         self.get_GBC_info(iter_context)

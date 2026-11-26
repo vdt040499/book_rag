@@ -164,6 +164,8 @@ class Runner:
             "status": status, "detail": detail, "seconds": round(seconds, 1),
             "at": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
+        if self.dry_run:  # a dry run is a pure plan: never persist status
+            return
         self.status_path.parent.mkdir(parents=True, exist_ok=True)
         self.status_path.write_text(json.dumps(self.status, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -175,7 +177,7 @@ class Runner:
 
     # ---- setup ----
     def prepare(self) -> None:
-        if self.status_path.exists():
+        if not self.dry_run and self.status_path.exists():
             self.status = json.loads(self.status_path.read_text(encoding="utf-8"))
         base = yaml.safe_load(self.base_cfg_path.read_text(encoding="utf-8")) or {}
         self.vdb_dir_name = (base.get("vdb") or {}).get("vdb_dir_name", "./chroma_db")

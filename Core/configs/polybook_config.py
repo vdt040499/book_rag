@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PolyBookConfig(BaseModel):
@@ -7,6 +7,8 @@ class PolyBookConfig(BaseModel):
     See docs/superpowers/specs/2026-11-26-vi-eval-ablation-design.md §4.
     All flags on = PolyBookRAG; all off = BookRAG baseline (C4 stays on).
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     c1_enrich_context: bool = Field(
         default=True, description="C1: breadcrumbs + parent summary before embed/rerank."

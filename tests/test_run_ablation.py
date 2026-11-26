@@ -103,9 +103,26 @@ def test_runner_dry_run(tmp_path):
     ds_yaml = yaml.safe_load((tmp_path / "out" / "configs" / "baseline_dataset.yaml").read_text())
     assert ds_yaml["working_dir"].endswith("baseline")
     assert Path(ds_yaml["dataset_path"]).name == "sach_vi_qa_dataset.json"
-    status = json.loads((tmp_path / "out" / "run_status.json").read_text())
-    assert status["full"]["index"]["status"] == "dry-run"
+    assert runner.status["full"]["index"]["status"] == "dry-run"
+    assert not (tmp_path / "out" / "run_status.json").exists()
     assert (tmp_path / "out" / "configs" / "active_dataset.txt").read_text() == "sach_vi_qa_dataset.json"
+
+
+def test_dry_run_leaves_existing_status_untouched(tmp_path):
+    cfg = tmp_path / "gbc.yaml"
+    cfg.write_text(yaml.safe_dump({"vdb": {"vdb_dir_name": "Tree_vdb"}, "rag": {"strategy": "gbc"}}))
+    ds = tmp_path / "sach_vi_qa_dataset.json"
+    ds.write_text(json.dumps([{"doc_uuid": "book", "doc_path": "data/sach/book.pdf", "question": "q"}]))
+    out = tmp_path / "out"
+    out.mkdir()
+    real = '{"full": {"index": {"status": "done"}}}'
+    (out / "run_status.json").write_text(real)
+    runner = Runner(cfg, ds, out, variants=["full"], docs=None, max_q=None,
+                    dry_run=True, executor=lambda cmd: None)
+    runner.prepare()
+    runner.run(["index"])
+    assert (out / "run_status.json").read_text() == real
+    assert runner.status["full"]["index"]["status"] == "dry-run"
 
 
 # ---- non-dry-run gating (review fixes) ----

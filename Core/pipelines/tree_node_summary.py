@@ -5,14 +5,17 @@ from Core.prompts.summary_prompt import NODE_SUMMARY_PROMPT, SEC_SUMMARY_PROMPT
 from Core.provider.llm import LLM
 from Core.provider.vlm import VLM
 from Core.utils.utils import num_tokens, TextProcessor
-from Core.utils.polybook_flags import get_language_name, summary_language  # noqa: F401
+from Core.prompts.language_rule import summary_language_rule
+from Core.utils.polybook_flags import get_language_name, polybook_flags, summary_language  # noqa: F401
 import os
 import logging
 
 log = logging.getLogger(__name__)
 
 
-def get_node_summary_prompt(tree_node: TreeNode, max_token: int, language: str = "Vietnamese") -> str:
+def get_node_summary_prompt(
+    tree_node: TreeNode, max_token: int, language: str = "Vietnamese", language_sync: bool = True
+) -> str:
     node_type = tree_node.type
     if node_type not in [
         NodeType.TEXT,
@@ -48,7 +51,7 @@ def get_node_summary_prompt(tree_node: TreeNode, max_token: int, language: str =
         content = chunks[0] if chunks else ""
 
     prompt = NODE_SUMMARY_PROMPT.format(node_text=content, language=language)
-    return prompt
+    return summary_language_rule(prompt, language_sync)
 
 
 def generate_node_summary(
@@ -80,7 +83,9 @@ def generate_node_summary(
     return summary.strip()
 
 
-def get_sec_summary_prompt(sec_node: TreeNode, max_token: int, language: str = "Vietnamese") -> str:
+def get_sec_summary_prompt(
+    sec_node: TreeNode, max_token: int, language: str = "Vietnamese", language_sync: bool = True
+) -> str:
     """Get the prompt for generating a section summary.
     This function formats the section text and its immediate children's summaries into a prompt.
     """
@@ -144,8 +149,11 @@ def get_sec_summary_prompt(sec_node: TreeNode, max_token: int, language: str = "
             )
             children_text = chunks[0] if chunks else ""
 
-    return SEC_SUMMARY_PROMPT.format(
-        section_text=section_text, content_summary=children_text, language=language
+    return summary_language_rule(
+        SEC_SUMMARY_PROMPT.format(
+            section_text=section_text, content_summary=children_text, language=language
+        ),
+        language_sync,
     )
 
 
@@ -204,12 +212,14 @@ def generate_tree_node_summary(
                 continue
             # C2: document language when language sync is on, English otherwise.
             lang_name = summary_language(tree_index.cfg)
+            lang_sync = polybook_flags(tree_index.cfg).c2_language_sync
 
             children_len = len(node.children)
             if children_len == 0:
                 # Leaf node, generate summary directly
                 summary_prompt = get_node_summary_prompt(
-                    node, max_token=llm.config.max_tokens, language=lang_name
+                    node, max_token=llm.config.max_tokens, language=lang_name,
+                    language_sync=lang_sync,
                 )
                 if use_VLM and node.type in [NodeType.IMAGE, NodeType.TABLE]:
                     # Use VLM for image or table nodes
@@ -228,7 +238,9 @@ def generate_tree_node_summary(
                     llm_node_idx_list.append(node.index_id)
             else:
                 # Non-leaf node, prepare for section summary
-                summary_prompt = get_sec_summary_prompt(node, llm.config.max_tokens, language=lang_name)
+                summary_prompt = get_sec_summary_prompt(
+                    node, llm.config.max_tokens, language=lang_name, language_sync=lang_sync
+                )
                 llm_prompt_list.append(summary_prompt)
                 llm_node_idx_list.append(node.index_id)
         # Generate summaries using LLM

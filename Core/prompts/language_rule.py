@@ -47,3 +47,15 @@ def kg_language_rule(prompt: str, language_sync: bool) -> str:
     for pattern, replacement in _KG_LANGUAGE_RULES:
         prompt = pattern.sub(replacement, prompt)
     return prompt
+
+
+_SUMMARY_LANGUAGE_CLAUSE = re.compile(
+    r"in the same language as the document \([^)\n]*\)"
+)
+
+
+def summary_language_rule(prompt: str, language_sync: bool) -> str:
+    """With C2 off, say plainly that summaries must be written in English."""
+    if language_sync:
+        return prompt
+    return _SUMMARY_LANGUAGE_CLAUSE.sub("in English", prompt)
