@@ -11,7 +11,10 @@ from Scripts.vi_eval.report import (
     cost_row,
     md_table,
     not_found_rate,
+    offline_rows,
+    VARIANT_PARENTS,
 )
+from Scripts.vi_eval.run_ablation import BUILD_ORDER
 
 
 def _rec(qtype, em, f1, judge, not_found=False, q="q", doc="book", has_output=True):
@@ -49,14 +52,46 @@ def test_not_found_and_completion():
 
 
 def test_c4_log_counts(tmp_path):
+    # Message texts copied verbatim from Core/ sources.
     logs = tmp_path / "book" / "logs"
     logs.mkdir(parents=True)
+    P = "2026-01-01 00:00:00,000 - "
     (logs / "run_1.log").write_text(
-        "[x] - Core.provider.llm - WARNING - Rate limited (429). Waiting 30s then retrying (1/5).\n"
-        "[x] - Core.provider.llm - WARNING - Primary LLM unavailable/rate-limited. Falling back to Ollama for completion.\n"
-        "[x] - Core.pipelines.pdf_refiner - WARNING - LLM merge failed, skipping candidate pair.\n"
-        "[x] - main - INFO - nothing to see\n", encoding="utf-8")
-    assert c4_log_counts(tmp_path) == {"rate_limit_retries": 1, "ollama_fallbacks": 1, "skipped_steps": 1}
+        P + "Core.provider.llm - WARNING - Rate limited (429). Waiting 30s then retrying (1/5).\n"
+        + P + "Core.provider.llm - WARNING - Primary LLM unavailable/rate-limited. Falling back to Ollama for completion.\n"
+        + P + "Core.pipelines.kg_extractor - ERROR - Step 1 LLM call failed for node n1: boom\n"
+        + P + "Core.pipelines.kg_extractor - ERROR - LLM call failed for batch 2 of node n1: boom\n"
+        + P + "Core.pipelines.kg_refiner - ERROR - LLM call failed: boom\n"
+        + P + "Core.pipelines.kg_refiner - ERROR - Failed to refine entity X: boom\n"
+        + P + "Core.pipelines.tree_node_summary - WARNING - Failed to generate summary for node 3.\n"
+        + P + "root - ERROR - Max retries reached, returning empty response.\n"
+        + P + "Core.provider.vlm - ERROR - Max retries reached for VLM.generate.\n"
+        + P + "Core.pipelines.pdf_refiner - ERROR - LLM error: boom\n"
+        + P + "Core.inference - WARNING - Skipping item 4 due to missing 'question' field.\n"
+        + P + "main - INFO - Failed to generate summary for node 9 (info, ignored)\n"
+        + P + "main - INFO - nothing to see\n", encoding="utf-8")
+    assert c4_log_counts(tmp_path) == {"rate_limit_retries": 1, "ollama_fallbacks": 1,
+                                       "failed_steps": 8, "skipped_steps": 1}
+
+
+def test_variant_parents_match_build_order():
+    assert VARIANT_PARENTS == {s.variant: s.parent for s in BUILD_ORDER}
+
+
+def test_offline_rows(tmp_path):
+    doc = tmp_path / "full" / "book"
+    doc.mkdir(parents=True)
+    (doc / "indexing_stats.json").write_text(json.dumps(
+        {"build_tree_time": 100.0, "build_kg_time": 50.5,
+         "token_stage_history": {
+             "stage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
+             "stage2": {"prompt_tokens": 4, "completion_tokens": 5, "total_tokens": 9}}}))
+    (tmp_path / "no_c1" / "book").mkdir(parents=True)
+    rows = offline_rows(tmp_path, ["full", "no_c1"])
+    assert rows[0] == {"variant": "full", "parent": "–", "doc": "book", "tree_time_s": 100.0,
+                       "kg_time_s": 50.5, "tokens_total": 12, "tokens_by_stage": "stage=3; stage2=9"}
+    assert rows[1] == {"variant": "no_c1", "parent": "full", "doc": "book", "tree_time_s": 0.0,
+                       "kg_time_s": 0.0, "tokens_total": 0, "tokens_by_stage": "–"}
 
 
 def test_cost_row(tmp_path):
@@ -84,3 +119,7 @@ def test_build_report(tmp_path):
     markdown, csv_rows = build_report(tmp_path)
     assert "## 1. Độ chính xác" in markdown and "baseline" in markdown
     assert {r["variant"] for r in csv_rows} == {"full", "baseline"}
+    assert "| variant | parent |" in markdown
+    assert "## 4b. Chi phí offline theo sách và stage" in markdown
+    assert "failed_steps | skipped_steps" in markdown
+    assert all("failed_steps" in r for r in csv_rows)

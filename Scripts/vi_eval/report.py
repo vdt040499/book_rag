@@ -12,14 +12,33 @@ from typing import Dict, List, Tuple
 
 from Eval.utils.vi_eval import paired_bootstrap_ci
 from Scripts.vi_eval.evaluate import DEFAULT_DATASET_NAME
+from Scripts.vi_eval.run_ablation import BUILD_ORDER
 
 QTYPES = ["single", "multi", "global", "unanswerable"]
 GROUPS = ["all"] + QTYPES
 METRICS = {"em": "em", "f1": "f1", "judge": "judge_correct"}
+VARIANT_PARENTS = {s.variant: s.parent for s in BUILD_ORDER}
 VARIANT_ORDER = ["full", "no_c1", "no_c2", "no_c3", "baseline"]
+# C4 log patterns, each taken from a real message in Core/ (log format:
+# "%(asctime)s - %(name)s - %(levelname)s - %(message)s"):
+#   rate_limit_retries: Core/provider/llm.py:545,641 "Rate limited (429)"
+#   ollama_fallbacks:   Core/provider/llm.py:554,650 "Falling back to Ollama"
+#   failed_steps (ERROR/WARNING lines of failed LLM/VLM steps):
+#     "LLM call failed"  kg_extractor.py:486 ("Step 1 LLM call failed for node"), :670, kg_refiner.py:539
+#     "Failed to refine entity"  kg_refiner.py:830,872
+#     "Failed to generate summary for node"  tree_node_summary.py:77
+#     "Error extracting KG for"  kg_extractor.py:1290,1330
+#     "Max retries reached"  provider/llm.py:588,688, provider/vlm.py:481,504
+#     "LLM error:"  pdf_refiner.py:300,636
+#     "LLM response length mismatch" / "LLM inference results length mismatch"  pdf_refiner.py:291,320
+#   skipped_steps: explicit skips only (Core/inference.py:89 "Skipping item ...").
 C4_PATTERNS = {
     "rate_limit_retries": re.compile(r"Rate limited \(429\)"),
     "ollama_fallbacks": re.compile(r"Falling back to Ollama"),
+    "failed_steps": re.compile(
+        r"(WARNING|ERROR) - .*(LLM call failed|Failed to refine entity|Failed to generate summary for node"
+        r"|Error extracting KG for|Max retries reached|LLM error:|LLM response length mismatch"
+        r"|LLM inference results length mismatch)"),
     "skipped_steps": re.compile(r"(WARNING|ERROR).*\b(skip|skipping|skipped|bỏ qua)\b", re.IGNORECASE),
 }
 
@@ -107,6 +126,27 @@ def cost_row(variant_dir: Path, dataset_name: str) -> dict:
             "rag_time_s": round(rag_time, 1), "rag_tokens": rag_tokens}
 
 
+def offline_rows(out_root: Path, variants: List[str]) -> List[dict]:
+    """One row per (variant, doc): offline build time and tokens by stage."""
+    rows = []
+    for variant in variants:
+        parent = VARIANT_PARENTS.get(variant) or "–"
+        for doc_dir in sorted(p for p in (Path(out_root) / variant).glob("*") if p.is_dir()):
+            if doc_dir.name in ("logs", "configs"):
+                continue
+            stats_file = doc_dir / "indexing_stats.json"
+            stats = json.loads(stats_file.read_text(encoding="utf-8")) if stats_file.exists() else {}
+            history = stats.get("token_stage_history", {}) or {}
+            by_stage = {k: _sum_key(v, "total_tokens") for k, v in history.items()}
+            rows.append({
+                "variant": variant, "parent": parent, "doc": doc_dir.name,
+                "tree_time_s": round(float(stats.get("build_tree_time", 0)), 1),
+                "kg_time_s": round(float(stats.get("build_kg_time", 0)), 1),
+                "tokens_total": sum(by_stage.values()),
+                "tokens_by_stage": "; ".join(f"{k}={v}" for k, v in by_stage.items()) or "–"})
+    return rows
+
+
 def md_table(headers: List[str], rows: List[list]) -> str:
     def fmt(v):
         return "–" if isinstance(v, float) and math.isnan(v) else str(v)
@@ -164,12 +204,17 @@ def build_report(out_root: Path, with_c1_length: bool = False) -> Tuple[str, Lis
 
     costs = {v: cost_row(out_root / v, DEFAULT_DATASET_NAME) for v in variants}
     parts += ["## 4. Chi phí", "",
-              "Chi phí offline của biến thể con chỉ tính phần build thêm so với biến thể cha (spec §5.2).", "",
-              md_table(["variant", "index_time_s", "index_tokens", "rag_time_s", "rag_tokens",
+              "Chi phí offline của biến thể con chỉ tính phần build thêm so với biến thể cha (spec §5.2).",
+              "index_time_s/index_tokens của biến thể con chỉ là phần build thêm so với parent; "
+              "0 nghĩa là tái sử dụng hoàn toàn.", "",
+              md_table(["variant", "parent", "index_time_s", "index_tokens", "rag_time_s", "rag_tokens",
                         "tokens/câu", "giây/câu"],
-                       [[v, *costs[v].values(),
+                       [[v, VARIANT_PARENTS.get(v) or "–", *costs[v].values(),
                          round(costs[v]["rag_tokens"] / max(len(evals[v]), 1)),
                          round(costs[v]["rag_time_s"] / max(len(evals[v]), 1), 1)] for v in variants]), ""]
+    off_cols = ["variant", "parent", "doc", "tree_time_s", "kg_time_s", "tokens_total", "tokens_by_stage"]
+    parts += ["## 4b. Chi phí offline theo sách và stage", "",
+              md_table(off_cols, [[r[c] for c in off_cols] for r in offline_rows(out_root, variants)]), ""]
     if with_c1_length and (out_root / "full").exists():
         stats = c1_length_stats(out_root / "full")
         parts += [md_table(["avg_chars_c1_on", "avg_chars_c1_off"], [list(stats.values())]), ""]
