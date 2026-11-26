@@ -78,3 +78,13 @@ def test_summary_language():
     off = SimpleNamespace(polybook=PolyBookConfig(c2_language_sync=False), mineru=SimpleNamespace(lang="vi"))
     assert summary_language(on) == "Vietnamese"
     assert summary_language(off) == "English"
+
+
+def test_resolve_enrich_context_reads_polybook():
+    from Core.pipelines.vdb_index import _resolve_enrich_context
+
+    on = SimpleNamespace(cfg=SimpleNamespace(polybook=PolyBookConfig()))
+    off = SimpleNamespace(cfg=SimpleNamespace(polybook=PolyBookConfig(c1_enrich_context=False)))
+    assert _resolve_enrich_context(on) is True
+    assert _resolve_enrich_context(off) is False
+    assert _resolve_enrich_context(SimpleNamespace(cfg=None)) is True

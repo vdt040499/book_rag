@@ -29,6 +29,7 @@ from Core.rag.gbc_utils import (
     SubStep,
     filter_tree_nodes,
 )
+from Core.utils.polybook_flags import polybook_flags
 
 
 import json
@@ -64,6 +65,8 @@ class GBCRAG(BaseRAG):
         if not gbc_index:
             raise ValueError("GBC index must be provided for GBCRAG.")
         self.gbc_index = gbc_index
+        # PolyBookRAG feature flags (C1–C3), read from the index's SystemConfig.
+        self.flags = polybook_flags(getattr(gbc_index, "config", None))
         self.embedder = self.gbc_index.embedder if self.gbc_index else None
         self.reranker = TextRerankerProvider(
             model_name=self.cfg.reranker_config.model_name,
@@ -468,7 +471,7 @@ class GBCRAG(BaseRAG):
             subtree_nodes,
             subgraph,
             start_ent_map,
-            enrich_context=self.cfg.enrich_context,
+            enrich_context=self.flags.c1_enrich_context,
         )
 
         log.info(f"After skyline filtering, select {len(tree_node_ids)} TreeNodes")

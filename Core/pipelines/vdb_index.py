@@ -16,6 +16,7 @@ from Core.configs.system_config import SystemConfig
 from Core.utils.utils import TextProcessor
 from Core.utils.raptor_utils import raptor_tree
 from Core.utils.bm25 import BM25
+from Core.utils.polybook_flags import polybook_flags
 import json
 import logging
 
@@ -25,14 +26,11 @@ save_path = "/home/wangshu/multimodal/GBC-RAG/test/sf/"
 
 
 def _resolve_enrich_context(tree: DocumentTree, default: bool = True) -> bool:
-    """Safely resolve enrich_context from tree runtime config."""
+    """Resolve C1 flag (polybook.c1_enrich_context) from the tree's runtime SystemConfig."""
     tree_cfg = getattr(tree, "cfg", None)
     if tree_cfg is None:
         return default
-
-    rag_cfg = getattr(tree_cfg, "rag", None)
-    strategy_cfg = getattr(rag_cfg, "strategy_config", None)
-    return getattr(strategy_cfg, "enrich_context", default)
+    return polybook_flags(tree_cfg).c1_enrich_context
 
 
 def enrich_node_content(node, tree: DocumentTree, enrich_context: bool = True) -> str:
