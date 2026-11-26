@@ -116,6 +116,35 @@ def test_generate_for_doc_survives_failures():
     assert {r["question_type"] for r in recs} == {"single", "multi", "global", "unanswerable"}
 
 
+def _many_titles_book(n):
+    root = _N(0, "root")
+    nodes = [root]
+    for i in range(n):
+        t = _N(len(nodes), NodeType.TITLE, f"Chương {i + 1}", i, root)
+        nodes.append(t)
+        nodes.append(_N(len(nodes), NodeType.TEXT, LONG, i, t))
+    return _Tree(nodes)
+
+
+def test_unanswerable_prompts_are_diverse():
+    from Scripts.vi_eval.generate_qa import generate_for_doc
+
+    prompts = []
+
+    def ask(prompt):
+        prompts.append(prompt)
+        return {"question": "Câu hỏi?", "skip": True}
+
+    generate_for_doc(_many_titles_book(6), "book", "data/sach/book.pdf", ask, random.Random(0))
+    un = [p for p in prompts if "Mục lục" in p]
+    assert len(un) == 4
+    assert len(set(un)) == 4
+
+    prompts.clear()
+    generate_for_doc(_Tree([_N(0, "root")]), "book", "data/sach/book.pdf", ask, random.Random(0))
+    assert len([p for p in prompts if "Mục lục" in p]) == 4
+
+
 def _draft(qtype="single", **kw):
     base = {"question": "q?", "answer": "12", "answer_format": "Int", "question_type": qtype,
             "evidence_pages": "[3]", "evidence_sources": "['Pure-text']", "doc_uuid": "book",

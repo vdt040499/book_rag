@@ -66,12 +66,17 @@ def global_prompt(book: str, group: dict) -> str:
     )
 
 
-def unanswerable_prompt(book: str, section_titles: List[str]) -> str:
+def unanswerable_prompt(book: str, section_titles: List[str], focus: str = "") -> str:
     toc = "\n".join(f"- {t}" for t in section_titles[:40])
+    hint = (
+        f'Gợi ý: đặt câu hỏi liên quan đến chủ đề của mục "{focus}", nhưng hỏi chi tiết mà sách không đề cập.\n'
+        if focus else ""
+    )
     return (
         f"Sách: {book}\nMục lục:\n{toc}\n\n"
         "Hãy đặt MỘT câu hỏi bằng tiếng Việt, nghe hợp lý với chủ đề của sách nhưng sách KHÔNG chứa "
         "thông tin để trả lời (ví dụ: chi tiết ngoài phạm vi các mục trên).\n"
+        + hint +
         'Chỉ trả về JSON: {"question": "...", "skip": false}'
     )
 
@@ -121,8 +126,10 @@ def generate_for_doc(tree, doc_uuid: str, doc_path: str, ask: Callable[[str], di
     for group in sample_global(nodes, TARGET["global"] * OVERGEN, rng):
         jobs.append(("global", global_prompt(book, group), group["leaves"]))
     titles = [n["text"] for n in nodes if n["is_title"] and n["text"]]
-    for _ in range(TARGET["unanswerable"] * OVERGEN):
-        jobs.append(("unanswerable", unanswerable_prompt(book, titles), []))
+    n_un = TARGET["unanswerable"] * OVERGEN
+    for i in range(n_un):
+        focus = titles[(i * max(len(titles) // n_un, 1)) % len(titles)] if titles else ""
+        jobs.append(("unanswerable", unanswerable_prompt(book, titles, focus), []))
 
     records = []
     for qtype, prompt, used_nodes in jobs:
