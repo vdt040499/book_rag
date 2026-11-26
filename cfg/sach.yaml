@@ -1,0 +1,3 @@
+dataset_path: d:/LuanVan/BookRAG/cfg/sach_dataset.json
+working_dir: d:/LuanVan/BookRAG/outputs/sach
+dataset_name: sach

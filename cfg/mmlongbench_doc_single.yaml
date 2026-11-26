@@ -1,0 +1,3 @@
+dataset_path: d:/LuanVan/BookRAG/cfg/mmlongbench_doc_single_dataset.json
+working_dir: d:/LuanVan/BookRAG/outputs/mmlongbench_doc_single
+dataset_name: MMLongBench-Doc-single
