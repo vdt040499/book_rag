@@ -208,13 +208,20 @@ class Runner:
             self.record(variant, step, "dry-run")
             return True
         start = time.time()
-        proc = self.executor(cmd)
+        try:
+            proc = self.executor(cmd)
+        except Exception as exc:
+            self.log(f"[{variant}:{step}] FAILED to execute: {exc}")
+            self.record(variant, step, "failed", str(exc), time.time() - start)
+            return False
         ok = getattr(proc, "returncode", 1) == 0
         self.record(variant, step, "ok" if ok else "failed",
                     f"returncode={getattr(proc, 'returncode', None)}", time.time() - start)
         return ok
 
-    def seed(self, step: BuildStep) -> None:
+    def seed(self, step: BuildStep) -> bool:
+        """Seed child doc dirs from the parent; False if any doc could not be seeded."""
+        all_ok = True
         for doc in self.docs:
             parent_doc = self.out / step.parent / doc
             child_doc = self.out / step.variant / doc
@@ -223,24 +230,64 @@ class Runner:
             if not self.dry_run and not index_complete(parent_doc, self.vdb_dir_name):
                 self.log(f"skip seed {step.variant}/{doc}: parent {step.parent} index incomplete")
                 self.record(step.variant, f"seed:{doc}", "skipped", "parent index incomplete")
+                all_ok = False
                 continue
             self.log(f"seed {step.variant}/{doc} from {step.parent} (rebuild {', '.join(step.rebuild)})")
             if not self.dry_run:
                 (self.out / step.variant).mkdir(parents=True, exist_ok=True)
                 seed_from_parent(parent_doc, child_doc, step.rebuild, self.vdb_dir_name)
+        return all_ok
+
+    def _incomplete_docs(self, variant: str, check) -> List[str]:
+        return [d for d in self.docs if not check(self.out / variant / d)]
 
     def run(self, stages: List[str]) -> None:
+        if not hasattr(self, "docs"):
+            raise RuntimeError("call prepare() before run()")
         for step in BUILD_ORDER:
             if step.variant not in self.variants:
                 continue
             variant = step.variant
             cfg, ds = self.cfg_path(variant), self.ds_yaml_path(variant)
             if "tree" in stages:
-                self.execute(variant, "tree", main_cmd(cfg, ds, *index_args("tree")))
+                if step.parent is None:
+                    ok = self.execute(variant, "tree", main_cmd(cfg, ds, *index_args("tree")))
+                    if ok and not self.dry_run:
+                        missing = self._incomplete_docs(variant, lambda d: (d / "tree.pkl").exists())
+                        if missing:
+                            self.record(variant, "tree", "failed",
+                                        "missing tree.pkl for docs: " + ", ".join(missing))
+                            ok = False
+                    if not ok:
+                        self.log(f"[{variant}] tree failed; skipping remaining stages")
+                        continue
+                else:
+                    self.log(f"[{variant}] tree stage only applies to root variants (seeded from {step.parent})")
             if "index" in stages:
                 if step.parent:
-                    self.seed(step)
-                self.execute(variant, "index", main_cmd(cfg, ds, *index_args(step.index_stage)))
+                    parent_status = self.status.get(step.parent, {}).get("index", {}).get("status")
+                    seeded = self.seed(step)
+                    reason = None
+                    if parent_status in ("failed", "skipped"):
+                        reason = f"parent {step.parent} index {parent_status}"
+                    elif not seeded:
+                        reason = f"could not seed from {step.parent} (parent index incomplete)"
+                    if reason:
+                        self.log(f"[{variant}:index] skipped: {reason}")
+                        self.record(variant, "index", "skipped", reason)
+                        continue
+                ok = self.execute(variant, "index", main_cmd(cfg, ds, *index_args(step.index_stage)))
+                if ok and not self.dry_run:
+                    missing = self._incomplete_docs(
+                        variant, lambda d: index_complete(d, self.vdb_dir_name))
+                    if missing:
+                        self.log(f"[{variant}:index] incomplete index for docs: {', '.join(missing)}")
+                        self.record(variant, "index", "failed",
+                                    "incomplete index for docs: " + ", ".join(missing))
+                        ok = False
+                if not ok:
+                    self.log(f"[{variant}] index not usable; skipping rag/eval")
+                    continue
             if "rag" in stages:
                 self.execute(variant, "rag", main_cmd(cfg, ds, "rag", "--query_workers", "1"))
             if "eval" in stages:

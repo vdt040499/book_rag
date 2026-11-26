@@ -106,3 +106,85 @@ def test_runner_dry_run(tmp_path):
     status = json.loads((tmp_path / "out" / "run_status.json").read_text())
     assert status["full"]["index"]["status"] == "dry-run"
     assert (tmp_path / "out" / "configs" / "active_dataset.txt").read_text() == "sach_vi_qa_dataset.json"
+
+
+# ---- non-dry-run gating (review fixes) ----
+def _live_runner(tmp_path, variants, executor):
+    cfg = tmp_path / "gbc.yaml"
+    cfg.write_text(yaml.safe_dump({"vdb": {"vdb_dir_name": "Tree_vdb"}, "rag": {"strategy": "gbc"}}))
+    ds = tmp_path / "sach_vi_qa_dataset.json"
+    ds.write_text(json.dumps([{"doc_uuid": "book", "doc_path": "data/sach/book.pdf", "question": "q"}]))
+    runner = Runner(cfg, ds, tmp_path / "out", variants=variants, docs=None, max_q=None,
+                    dry_run=False, executor=executor)
+    runner.prepare()
+    return runner
+
+
+def _recording_executor(calls, returncode=0, raise_for=None):
+    def run(cmd):
+        variant = Path(cmd[cmd.index("-c") + 1]).stem
+        stage = "rag" if "rag" in cmd else cmd[cmd.index("--stage") + 1] if "--stage" in cmd else "?"
+        kind = "rag" if "rag" in cmd else ("tree" if stage == "tree" else "index")
+        calls.append((variant, kind))
+        if raise_for and (variant, kind) == raise_for:
+            raise OSError("boom")
+        return SimpleNamespace(returncode=returncode)
+    return run
+
+
+def test_child_skipped_when_parent_index_incomplete(tmp_path):
+    calls = []
+    runner = _live_runner(tmp_path, ["no_c1"], _recording_executor(calls))
+    runner.run(["index", "rag"])
+    assert calls == []
+    assert runner.status["no_c1"]["index"]["status"] == "skipped"
+    assert "parent" in runner.status["no_c1"]["index"]["detail"]
+
+
+def test_child_skipped_when_parent_index_failed(tmp_path):
+    calls = []
+    runner = _live_runner(tmp_path, ["full", "no_c1"], _recording_executor(calls))
+    runner.run(["index", "rag"])
+    assert runner.status["full"]["index"]["status"] == "failed"
+    assert ("no_c1", "index") not in calls and ("no_c1", "rag") not in calls
+    assert runner.status["no_c1"]["index"]["status"] == "skipped"
+
+
+def test_incomplete_index_marked_failed_and_rag_skipped(tmp_path):
+    calls = []
+    runner = _live_runner(tmp_path, ["full"], _recording_executor(calls))
+    runner.run(["index", "rag"])
+    assert calls == [("full", "index")]
+    st = runner.status["full"]["index"]
+    assert st["status"] == "failed"
+    assert st["detail"] == "incomplete index for docs: book"
+
+
+def test_executor_exception_recorded_and_next_variant_runs(tmp_path):
+    _make_doc(tmp_path / "out" / "full")
+    calls = []
+    runner = _live_runner(tmp_path, ["no_c1", "no_c3"],
+                          _recording_executor(calls, raise_for=("no_c1", "index")))
+    runner.run(["index"])
+    assert runner.status["no_c1"]["index"]["status"] == "failed"
+    assert "boom" in runner.status["no_c1"]["index"]["detail"]
+    assert ("no_c3", "index") in calls
+
+
+def test_tree_stage_only_for_root_variants(tmp_path):
+    calls = []
+    runner = _live_runner(tmp_path, ["full", "no_c1"], _recording_executor(calls))
+    runner.run(["tree"])
+    assert ("full", "tree") in calls
+    assert not any(v == "no_c1" for v, _ in calls)
+    assert any("tree stage only applies to root variants (seeded from full)" in l for l in runner.lines)
+
+
+def test_run_before_prepare_raises(tmp_path):
+    runner = Runner(tmp_path / "c.yaml", tmp_path / "d.json", tmp_path / "out", ["full"], None, None, True)
+    try:
+        runner.run(["index"])
+    except RuntimeError as exc:
+        assert "prepare()" in str(exc)
+    else:
+        raise AssertionError("expected RuntimeError")
