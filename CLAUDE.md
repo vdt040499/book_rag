@@ -31,7 +31,9 @@ PYTHONPATH=. python Eval/evaluation.py -d <dataset_config> --method <method_name
 
 `Scripts/example-*.sh` wrap these with `nohup` + log files and assume they are run from inside `Scripts/` (relative `../main.py`). `Scripts/prepare_small_dataset.py` builds small subsets for quick runs; `colab_run.ipynb` + `config/gbc_colab.yaml` are the Colab setup.
 
-There is no test suite (`test_extraction.py` is an ad hoc script).
+Tests: `python -m pip install -r requirements-dev.txt && python -m pytest -v` (run from repo root, same env as `main.py`; `test_extraction.py` is an ad hoc script, not part of the suite). Single test: `python -m pytest tests/test_vi_eval.py::test_score_answer_by_format -v`.
+
+Vietnamese evaluation & ablation (C1–C3 flags under `polybook:` in the system config): see `docs/superpowers/specs/2026-11-26-vi-eval-ablation-design.md`. Pipeline: `python -m Scripts.vi_eval.run_ablation` → `python -m Scripts.vi_eval.report`.
 
 ## Architecture
 
@@ -53,3 +55,4 @@ Dataset JSON is a list of `{question, answer, doc_uuid, doc_path, ...}`. Dataset
 - Configs hold API keys/endpoints; `main.py` redacts them in logs (`_redact_secrets`) — keep secrets out of committed configs.
 - Embedding/reranker default to `device: "cuda:0"`; change for CPU/MPS runs.
 - README's `bash Script/...` paths are typos for `Scripts/`.
+- `main.py` defaults to `--num 2 --nsplit 2` (processes only the second half of a dataset); pass `--num 1 --nsplit 1` for a full run.

@@ -84,6 +84,7 @@ Schema mở rộng từ MMLongBench để dùng lại `Eval/utils/mmlong_eval.py
 ### 3.4 Quy trình
 
 1. **Sinh:** `generate_qa.py --doc <uuid>` sinh **dư gấp 2** (khoảng 40 câu/sách) vào `outputs/vi_qa/drafts/<doc_uuid>.json`. Model sinh là **Gemini**, khác gemma4 (model trả lời) để tránh thiên vị. Đầu vào là cây đã build (nội dung nút + `page_idx` + đường dẫn section).
+   Với 4 draft `unanswerable` sinh dư mỗi sách, mỗi job dùng section trọng tâm (focus) khác nhau nên không bị trùng lặp.
 2. **Duyệt tay:** Tân và Thiện chia sách cho nhau. Một câu đạt yêu cầu khi có bằng chứng đúng trang, đáp án không mơ hồ, và tiếng Việt tự nhiên. Người duyệt sửa trực tiếp trong JSON và đặt `verified: true`.
 3. **Finalize:** `finalize_qa.py` thực hiện các việc sau:
    - lọc các câu có `verified: true`;
@@ -116,15 +117,13 @@ polybook:
 | C1 | `Core/pipelines/vdb_index.py` `enrich_node_content` / `_resolve_enrich_context` | breadcrumb + tóm tắt nút cha ≤300 ký tự | chỉ nội dung gốc |
 | C1 | `Core/rag/gbc_retrieval.py` `text_reranker`, `Core/rag/gbc_rag.py` (truyền `enrich_context`) | như trên | như trên |
 | C2 | `Core/pipelines/tree_node_summary.py` (chỗ tính `lang_name`) | ngôn ngữ lấy từ `mineru.lang` | `"English"` |
-| C2 | `Core/prompts/kg_prompt.py`: các câu "Language Rule" và "MUST match the language" được thay bằng placeholder `{language_rule}` | "same language as the input text" | "Return output in English" |
+| C2 | `Core/prompts/language_rule.py` `kg_language_rule()`, áp dụng cho các prompt KG | giữ nguyên quy tắc "same language" | sau `.format()`, hàm viết lại các quy tắc "same language" thành "Return output in English" / "MUST be written in English."; file template không đổi |
 | C2 | `Core/pipelines/kg_extractor.py` (khối ép mô tả tiêu đề sang tiếng Việt, ~dòng 1217) | chạy | bỏ qua |
 | C2 | `Core/rag/gbc_answer.py` `_language_instruction`, `Core/prompts/gbc_prompt.py` (`ITER_GENERATION_SYS_PROMPT` và prompt tương tự) | yêu cầu trả lời đúng ngôn ngữ câu hỏi | chuỗi rỗng |
 | C3 | `Core/rag/gbc_rag.py` `_entity_map`: truy vấn lại VDB bằng tên thực thể thô | có | không |
 | C3 | `Core/rag/gbc_rag.py` `_get_query_entity`: mapping rỗng → seed top-3 thực thể từ truy vấn | có | không |
-| C3 | `Core/rag/gbc_rag.py` `llm_section_selection` và `_retrieve`: fallback về nút gốc | có | ngữ cảnh rỗng |
+| C3 | `Core/rag/gbc_rag.py` `llm_section_selection` và `_retrieve`: fallback về nút gốc | có | ngữ cảnh rỗng: khi tắt C3 mà không tìm được section/thực thể nào thì không gọi `get_GBC_info` (có guard), context truy xuất rỗng |
 | C3 | `Core/pipelines/kg_extractor.py` `_is_noisy_entity` và `_normalize_relation_name` (trong `res_repair`) | lọc và chuẩn hoá | giữ nguyên |
-
-Mọi placeholder thêm vào prompt phải được điền ở **mọi** chỗ gọi `.format()` của template đó. Test ở §7 kiểm tra rằng không còn sót `{language_rule}` chưa được điền.
 
 ### 4.3 Luôn bật (không đưa vào cờ)
 
@@ -143,6 +142,8 @@ Mọi placeholder thêm vào prompt phải được điền ở **mọi** chỗ 
 | `-C2` | ✓ | ✗ | ✓ |
 | `-C3` | ✓ | ✓ | ✗ |
 | `baseline` | ✗ | ✗ | ✗ |
+
+Tên thư mục: `full`, `no_c1`, `no_c2`, `no_c3`, `baseline`.
 
 ### 5.2 Cây phụ thuộc và tái sử dụng index
 
@@ -169,8 +170,10 @@ Danh sách tên artifact của từng stage được xác định trong plan, b�
 outputs/vi_ablation/
   configs/<variant>.yaml            # system config sinh tự động, có block polybook
   configs/<variant>_dataset.yaml    # working_dir = outputs/vi_ablation/<variant>/
-  <variant>/...                     # index + eval_* như layout hiện tại của main.py
+  <variant>/<doc>/...               # index như layout hiện tại của main.py
+  <variant>/<doc>/eval_<dataset_name>_gbc_<variant>/   # kết quả RAG; dataset_name = sach_vi_qa
   judge_cache.json
+  run_status.json
   report.md, report.csv
 ```
 
@@ -178,18 +181,21 @@ outputs/vi_ablation/
 
 `python Scripts/vi_eval/run_ablation.py -c config/gbc.yaml --variants all --docs all --stages index,rag,eval [--dry-run]`
 
+- **Tham số main.py:** `dataset_name = sach_vi_qa` (trường `dataset_name` của dataset YAML sinh ra). Runner luôn truyền `--num 1 --nsplit 1` (mặc định của main.py là 2/2) và chạy stage `vdb` với `--no-resume`.
+- **Kiểm tra index:** sau mỗi bước index, runner xác minh index đầy đủ (`tree.pkl`, `graph_data*.json`, thư mục vdb). Biến thể con bị bỏ qua nếu index của biến thể cha chưa đủ hoặc bị lỗi; stage `tree` chỉ chạy cho biến thể gốc (`full`).
 - **Resumable:** stage đã xong được bỏ qua nhờ status file sẵn có; câu hỏi đã có `result.json` cũng được bỏ qua (`Core/inference.py`).
-- **Không dừng toàn bộ khi lỗi:** biến thể hoặc sách nào lỗi thì ghi vào `outputs/vi_ablation/run_status.json`, rồi chạy tiếp phần còn lại.
+- **Không dừng toàn bộ khi lỗi:** biến thể hoặc sách nào lỗi (kể cả lỗi của executor) thì ghi vào `outputs/vi_ablation/run_status.json`, rồi chạy tiếp phần còn lại.
 - **`--dry-run`:** chỉ in kế hoạch copy/xoá và các lệnh sẽ chạy, không thực thi.
 
 ## 6. Đánh giá và báo cáo
 
 ### 6.1 `Eval/utils/vi_eval.py`
 
-- Dùng lại luồng MMLongBench: LLM rút câu trả lời ngắn, sau đó chấm theo `answer_format`.
+- Judge (Groq) làm cả hai việc trong **một lần gọi**: rút câu trả lời ngắn (`extracted`) và quyết định `correct`. EM/F1 được tính trên `extracted`, chấm theo `answer_format`.
 - **Chuẩn hoá:** Unicode NFC, lowercase, bỏ dấu câu, gộp khoảng trắng. **Không bỏ dấu thanh.**
 - **Quy đồng nghĩa "không trả lời được":** các cụm "không tìm thấy", "không có thông tin", "tài liệu không đề cập", "không được nhắc đến", "not answerable" đều quy về `Not answerable`. Danh sách đặt trong một hằng số và có test.
-- **LLM-judge (Groq):** đầu vào gồm câu hỏi, đáp án chuẩn và câu trả lời đã rút gọn. Đầu ra là JSON `{"correct": bool, "reason": str}`. Kết quả được cache theo `sha256(question|gold|pred)` trong `judge_cache.json`. Nếu Groq bị rate-limit thì chờ và thử lại, dùng logic rate-limit đã có trong `Core/provider/llm.py`.
+- **Phát hiện `Not answerable`:** đáp án chuẩn là Not-answerable chỉ khi `answer_format == "None"` hoặc đáp án bằng `Not answerable`. Câu trả lời của hệ thống chỉ tính là "không tìm thấy" nếu BẮT ĐẦU bằng một cụm đã biết, dài <= 15 từ và không chứa từ đối lập (nhưng/tuy/however/but).
+- **LLM-judge (Groq):** đầu vào gồm câu hỏi, đáp án chuẩn và câu trả lời của hệ thống. Đầu ra là JSON gồm `extracted`, `correct` và `reason`. Kết quả được cache theo `sha256(model|question|gold|prediction)` (có cả model judge) trong `judge_cache.json`, ghi nguyên tử. Nếu Groq bị rate-limit thì chờ và thử lại, dùng logic rate-limit đã có trong `Core/provider/llm.py`.
 
 Bộ ba model không trùng nhau: **sinh QA = Gemini**, **trả lời = gemma4:e4b**, **judge = Groq**.
 
@@ -202,12 +208,14 @@ Báo cáo xuất ra `report.md` và `report.csv`, gồm:
 3. **Tỷ lệ "không tìm thấy"** trên các câu trả lời được (`question_type ≠ unanswerable`), theo từng biến thể.
 4. **Chi phí:**
    - token và thời gian offline cho mỗi sách và mỗi stage;
+   - bảng chi phí có cột `parent`; chi phí offline của biến thể con chỉ là phần rebuild tăng thêm (0 = tái sử dụng hoàn toàn);
+   - mục "4b": chi phí offline theo (biến thể, sách), gồm thời gian tree/kg và token theo stage;
    - token và độ trễ trung bình cho mỗi câu hỏi (lấy từ `TokenTracker`, `token_cost.json`);
    - độ dài trung bình của nội dung embed khi C1 bật so với khi tắt.
 5. **C4:**
    - tỷ lệ sách index thành công;
    - tỷ lệ câu hỏi có output khác rỗng;
-   - số lần retry vì rate-limit và số bước LLM bị skip (đếm từ log).
+   - bảng C4 gồm `rate_limit_retries`, `ollama_fallbacks`, `skipped_steps` và `failed_steps` (số dòng log WARNING/ERROR thật của các bước LLM/VLM thất bại; đếm dòng log chứ không đếm số lỗi duy nhất).
 
 ## 7. Kiểm thử
 
@@ -216,7 +224,7 @@ Repo chưa có test suite. Sub-project này thêm `pytest` và các test sau, t�
 - **`tests/test_polybook_flags.py`:**
   - Với mỗi cờ: tắt và bật cho ra prompt hoặc nội dung khác nhau, đúng theo bảng §4.2. Test dùng tree/node giả.
   - Map tương thích ngược từ `rag.enrich_context`.
-  - Không còn sót placeholder `{language_rule}` chưa được điền trong bất kỳ prompt KG nào sau khi `.format()`.
+  - Mọi template KG có quy tắc ngôn ngữ đều được chuyển sang tiếng Anh khi C2 tắt.
 - **`tests/test_vi_eval.py`:**
   - chuẩn hoá NFC và trường hợp dấu thanh;
   - quy đồng nghĩa `Not answerable`;
