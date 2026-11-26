@@ -1,0 +1,108 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import yaml
+
+from Scripts.vi_eval.run_ablation import (
+    BUILD_ORDER,
+    VARIANT_FLAGS,
+    Runner,
+    clean_artifacts,
+    filter_dataset,
+    index_args,
+    index_complete,
+    seed_from_parent,
+    variant_system_config,
+)
+
+
+def test_build_order_parents_first_and_flags_cover_all():
+    seen = set()
+    for step in BUILD_ORDER:
+        assert step.parent is None or step.parent in seen
+        seen.add(step.variant)
+    assert seen == set(VARIANT_FLAGS)
+    assert VARIANT_FLAGS["baseline"].model_dump() == {
+        "c1_enrich_context": False, "c2_language_sync": False, "c3_robust_retrieval": False}
+
+
+def _make_doc(root: Path) -> Path:
+    doc = root / "book"
+    (doc / "text").mkdir(parents=True)
+    (doc / "text" / "book_merged_content.json").write_text("{}")
+    for name in ["tree.pkl", "tree.json", "graph_data.json", "indexing_stats.json",
+                 "run_config.yaml", "vdb_processing_status.json"]:
+        (doc / name).write_text("x")
+    for name in ["kg_extractor_res", "kg_vdb", "Tree_vdb", "eval_sach_vi_qa_gbc_standard", "logs"]:
+        (doc / name).mkdir()
+    return doc
+
+
+def test_clean_artifacts_keeps_mineru_and_tree(tmp_path):
+    doc = _make_doc(tmp_path)
+    clean_artifacts(doc, ("graph", "vdb"), "Tree_vdb")
+    assert sorted(p.name for p in doc.iterdir()) == ["text", "tree.json", "tree.pkl"]
+
+
+def test_clean_artifacts_tree_group(tmp_path):
+    doc = _make_doc(tmp_path)
+    clean_artifacts(doc, ("tree", "graph", "vdb"), "Tree_vdb")
+    assert sorted(p.name for p in doc.iterdir()) == ["text"]
+
+
+def test_seed_from_parent_and_index_complete(tmp_path):
+    parent = _make_doc(tmp_path / "full")
+    assert index_complete(parent, "Tree_vdb")
+    child = tmp_path / "no_c1" / "book"
+    child.parent.mkdir()
+    assert seed_from_parent(parent, child, ("vdb",), "Tree_vdb") == "seeded"
+    assert (child / "graph_data.json").exists() and not (child / "Tree_vdb").exists()
+    assert not index_complete(child, "Tree_vdb")
+    assert seed_from_parent(parent, child, ("vdb",), "Tree_vdb") == "exists"
+    assert (parent / "Tree_vdb").exists()
+
+
+def test_variant_system_config_does_not_mutate_base():
+    base = {"rag": {"strategy": "gbc", "enrich_context": True}, "llm": {"model_name": "x"}}
+    out = variant_system_config(base, VARIANT_FLAGS["no_c2"])
+    assert out["polybook"] == {"c1_enrich_context": True, "c2_language_sync": False, "c3_robust_retrieval": True}
+    assert "enrich_context" not in out["rag"]
+    assert base["rag"]["enrich_context"] is True
+
+
+def test_filter_dataset():
+    items = [{"doc_uuid": d, "q": i} for d in ("a", "b") for i in range(4)]
+    assert len(filter_dataset(items, None, None)) == 8
+    assert [x["q"] for x in filter_dataset(items, ["b"], 2)] == [0, 1]
+
+
+def test_index_args():
+    assert index_args("all") == ["index", "--stage", "all"]
+    assert index_args("vdb") == ["index", "--stage", "vdb", "--no-resume"]
+
+
+def test_runner_dry_run(tmp_path):
+    cfg = tmp_path / "gbc.yaml"
+    cfg.write_text(yaml.safe_dump({"vdb": {"vdb_dir_name": "Tree_vdb"}, "rag": {"strategy": "gbc"}}))
+    ds = tmp_path / "sach_vi_qa_dataset.json"
+    ds.write_text(json.dumps([{"doc_uuid": "book", "doc_path": "data/sach/book.pdf", "question": "q"}]))
+    executed = []
+    runner = Runner(cfg, ds, tmp_path / "out", variants=list(VARIANT_FLAGS), docs=None, max_q=None,
+                    dry_run=True, executor=lambda cmd: executed.append(cmd))
+    runner.prepare()
+    runner.run(["index", "rag"])
+    assert executed == []
+    log = "\n".join(runner.lines)
+    assert "--num 1 --nsplit 1" in log
+    assert "index --stage vdb --no-resume" in log
+    assert "seed no_c1/book from full" in log
+    assert "seed baseline/book from no_c2" in log
+    written = yaml.safe_load((tmp_path / "out" / "configs" / "baseline.yaml").read_text())
+    assert written["polybook"]["c2_language_sync"] is False
+    ds_yaml = yaml.safe_load((tmp_path / "out" / "configs" / "baseline_dataset.yaml").read_text())
+    assert ds_yaml["working_dir"].endswith("baseline")
+    assert Path(ds_yaml["dataset_path"]).name == "sach_vi_qa_dataset.json"
+    status = json.loads((tmp_path / "out" / "run_status.json").read_text())
+    assert status["full"]["index"]["status"] == "dry-run"
+    assert (tmp_path / "out" / "configs" / "active_dataset.txt").read_text() == "sach_vi_qa_dataset.json"
