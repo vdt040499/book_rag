@@ -118,7 +118,8 @@ class GBCRAG(BaseRAG):
 
             # Try both structured query and raw name query; raw name is often more robust.
             query_res = self.gbc_index.entity_vdb.search(query_text=ent_str, top_k=2)
-            if not query_res and ent_name:
+            # C3: retry the VDB with the raw entity name when the structured query misses.
+            if not query_res and ent_name and self.flags.c3_robust_retrieval:
                 query_res = self.gbc_index.entity_vdb.search(query_text=ent_name, top_k=2)
 
             if not query_res:
@@ -225,7 +226,8 @@ class GBCRAG(BaseRAG):
                 Qent_GBCent_map[k].extend(v)
 
         # Fallback: seed mapping from top query retrieval entities when LLM-derived mapping is empty.
-        if len(Qent_GBCent_map) == 0 and retrieval_node_names:
+        # C3: seed mapping from the top query-retrieved entities when mapping is empty.
+        if self.flags.c3_robust_retrieval and len(Qent_GBCent_map) == 0 and retrieval_node_names:
             fallback_nodes = list(retrieval_node_names)[:3]
             for node_name in fallback_nodes:
                 Qent_GBCent_map[node_name].append(node_name)
@@ -415,7 +417,8 @@ class GBCRAG(BaseRAG):
         iter_context.selected_explanation = explanation
 
         retrieval_sec_ids = list(set(link_section_ids + sel_ids))
-        if not retrieval_sec_ids:
+        # C3: fall back to the root section when no section was selected.
+        if not retrieval_sec_ids and self.flags.c3_robust_retrieval:
             log.warning(
                 "Section selection returned no candidate sections. Falling back to root section."
             )
@@ -505,6 +508,9 @@ class GBCRAG(BaseRAG):
         iter_context.linked_tree_nodes = tree_nodes
 
         if not tree_nodes:
+            if not self.flags.c3_robust_retrieval:
+                log.warning("No linked tree nodes and C3 disabled: retrieval context is empty.")
+                return
             log.warning(
                 "No linked tree nodes from entities. Falling back to root section retrieval."
             )
@@ -520,6 +526,11 @@ class GBCRAG(BaseRAG):
             ]
         else:
             self.llm_section_selection(query, tree_nodes, iter_context)
+
+        if not iter_context.retrieval_sec_ids:
+            # Only reachable with C3 disabled (no root fallback).
+            log.warning("No section selected and C3 disabled: retrieval context is empty.")
+            return
 
         # 4. Graph-based retrieval on subgraph projected by the subtree (Select Section)
         self.get_GBC_info(iter_context)

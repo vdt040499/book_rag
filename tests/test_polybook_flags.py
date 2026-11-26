@@ -196,3 +196,86 @@ def test_kg_extractor_default_flags_and_llm_extractor_language():
     graph_cfg = SimpleNamespace(max_gleaning=0, image_description_force=False)
     assert LLMExtractor(graph_config=graph_cfg, llm=None).language_sync is True
     assert LLMExtractor(graph_config=graph_cfg, llm=None, language_sync=False).language_sync is False
+
+
+class _FakeVDB:
+    def __init__(self, by_query):
+        self.by_query = by_query
+
+    def search(self, query_text, top_k):
+        return self.by_query.get(query_text, [])
+
+
+def _fake_gbcrag(flags, vdb, llm_entities=None):
+    from Core.rag.gbc_rag import GBCRAG
+
+    graph = SimpleNamespace(
+        get_node_name_from_str=lambda name, typ: f"{name}|{typ}",
+        get_node_name_from_entity=lambda e: f"{e.entity_name}|{e.entity_type}",
+    )
+    fake = SimpleNamespace(
+        flags=flags,
+        threshold_e=0.3,
+        gbc_index=SimpleNamespace(entity_vdb=vdb, GraphIndex=graph),
+        llm=SimpleNamespace(
+            get_json_completion=lambda prompt, schema: SimpleNamespace(entities=llm_entities or [])
+        ),
+    )
+    fake._entity_map = lambda ents, force_one=False: GBCRAG._entity_map(fake, ents, force_one)
+    return fake
+
+
+def test_entity_map_raw_name_retry_only_with_c3():
+    from Core.rag.gbc_rag import GBCRAG
+
+    hit = [{"metadata": {"entity_name": "chốt sale", "entity_type": "CONCEPT"}, "distance": 0.1}]
+    ent = SimpleNamespace(entity_name="Chốt Sale", entity_type="concept")
+    on = _fake_gbcrag(PolyBookConfig(), _FakeVDB({"chốt sale": hit}))
+    off = _fake_gbcrag(PolyBookConfig(c3_robust_retrieval=False), _FakeVDB({"chốt sale": hit}))
+    assert dict(GBCRAG._entity_map(on, [ent])) == {"Name: chốt sale\\nType: CONCEPT": ["chốt sale|CONCEPT"]}
+    assert dict(GBCRAG._entity_map(off, [ent])) == {}
+
+
+def test_query_entity_top3_fallback_only_with_c3():
+    from Core.Index.Graph import Entity
+    from Core.rag.gbc_rag import GBCRAG
+
+    query = "Doanh số tăng bao nhiêu?"
+    retrieved = [
+        {"metadata": {"entity_name": f"e{i}", "entity_type": "CONCEPT"}, "distance": 0.5}
+        for i in range(5)
+    ]
+    llm_ents = [Entity(entity_name="không khớp", entity_type="concept")]
+    on = _fake_gbcrag(PolyBookConfig(), _FakeVDB({query: retrieved}), llm_ents)
+    off = _fake_gbcrag(PolyBookConfig(c3_robust_retrieval=False), _FakeVDB({query: retrieved}),
+                       [Entity(entity_name="không khớp", entity_type="concept")])
+    assert len(GBCRAG._get_query_entity(on, query)) == 3
+    assert len(GBCRAG._get_query_entity(off, query)) == 0
+
+
+def test_retrieve_root_fallback_only_with_c3():
+    from Core.rag.gbc_rag import GBCRAG
+    from Core.rag.gbc_utils import SubStep
+
+    calls = []
+
+    def build(flags):
+        fake = SimpleNamespace(
+            flags=flags,
+            variant="standard",
+            gbc_index=SimpleNamespace(TreeIndex=SimpleNamespace(root_node=SimpleNamespace(index_id=0))),
+        )
+        fake._get_query_entity = lambda q: {}
+        fake.link_tree_node = lambda m: []
+        fake.get_GBC_info = lambda ctx: calls.append(list(ctx.retrieval_sec_ids))
+        return fake
+
+    ctx_on = SubStep(sub_query="q", sub_number=0)
+    GBCRAG._retrieve(build(PolyBookConfig()), "q", ctx_on)
+    assert calls == [[0]]
+
+    calls.clear()
+    ctx_off = SubStep(sub_query="q", sub_number=0)
+    GBCRAG._retrieve(build(PolyBookConfig(c3_robust_retrieval=False)), "q", ctx_off)
+    assert calls == []
+    assert ctx_off.retrieval_sec_ids == []
