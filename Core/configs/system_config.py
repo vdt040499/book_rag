@@ -1,4 +1,7 @@
 import yaml
+import logging
+
+from Core.configs.polybook_config import PolyBookConfig
 from Core.configs.mineru_config import MinerU
 from Core.configs.llm_config import LLMConfig
 from Core.configs.tree_config import TreeConfig
@@ -8,6 +11,8 @@ from Core.configs.rag_config import RAGConfig
 from Core.configs.vdb_config import VDBConfig
 from pydantic import BaseModel, Field
 from typing import Optional
+
+log = logging.getLogger(__name__)
 
 
 class SystemConfig(BaseModel):
@@ -34,6 +39,9 @@ class SystemConfig(BaseModel):
     # RAG Configurations
     rag: RAGConfig = Field(default_factory=RAGConfig)
 
+    # PolyBookRAG feature flags (C1–C3)
+    polybook: PolyBookConfig = Field(default_factory=PolyBookConfig)
+
     # Paths
     pdf_path: Optional[str] = "/home/wangshu/multimodal/GBC-RAG/test/double_paper.pdf"
     save_path: Optional[str] = "/home/wangshu/multimodal/GBC-RAG/test/tree_index"
@@ -45,9 +53,24 @@ class SystemConfig(BaseModel):
     # )
 
 
+def _apply_legacy_polybook_keys(raw_config: dict) -> dict:
+    """Map deprecated rag.enrich_context to polybook.c1_enrich_context."""
+    rag_data = raw_config.get("rag") or {}
+    polybook = dict(raw_config.get("polybook") or {})
+    if "enrich_context" in rag_data and "c1_enrich_context" not in polybook:
+        log.warning(
+            "rag.enrich_context is deprecated; use polybook.c1_enrich_context instead."
+        )
+        polybook["c1_enrich_context"] = bool(rag_data["enrich_context"])
+    raw_config["polybook"] = polybook
+    return raw_config
+
+
 def load_system_config(path: str = "../configs/default.yaml") -> SystemConfig:
     with open(path, "r") as f:
-        raw_config = yaml.safe_load(f)
+        raw_config = yaml.safe_load(f) or {}
+
+    raw_config = _apply_legacy_polybook_keys(raw_config)
 
     if "rag" in raw_config:
         rag_data = raw_config["rag"]
