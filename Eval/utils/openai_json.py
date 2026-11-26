@@ -63,4 +63,4 @@ def chat_json(
             last_exc = exc
             wait = (_retry_seconds(exc) or 30.0) if _is_rate_limit(exc) else float(2 ** attempt)
             sleep(min(wait, 120.0))
-    raise RuntimeError(f"chat_json failed after {max_retries} attempts: {last_exc}")
+    raise RuntimeError(f"chat_json failed after {max_retries} attempts: {last_exc}") from last_exc

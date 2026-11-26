@@ -10,18 +10,22 @@ from typing import List
 
 from Eval.utils.vi_eval import evaluate_items
 
-DEFAULT_DATASET_STEM = "sach_vi_qa_dataset"
+DEFAULT_DATASET_NAME = "sach_vi_qa"
 
 
-def collect_results(variant_dir: Path, dataset_stem: str) -> List[dict]:
+def collect_results(variant_dir: Path, dataset_name: str) -> List[dict]:
+    pattern = f"*/eval_{dataset_name}_gbc*/final_results.json"
+    paths = sorted(Path(variant_dir).glob(pattern))
+    if not paths:
+        raise FileNotFoundError(f"No results found in {variant_dir} matching pattern {pattern}")
     items: List[dict] = []
-    for path in sorted(Path(variant_dir).glob(f"*/eval_{dataset_stem}_gbc/final_results.json")):
+    for path in paths:
         items.extend(json.loads(path.read_text(encoding="utf-8")))
     return items
 
 
-def evaluate_variant(variant_dir: Path, dataset_stem: str, judge) -> Path:
-    records = evaluate_items(collect_results(variant_dir, dataset_stem), judge)
+def evaluate_variant(variant_dir: Path, dataset_name: str, judge) -> Path:
+    records = evaluate_items(collect_results(variant_dir, dataset_name), judge)
     out = Path(variant_dir) / "eval_vi.json"
     out.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
     return out
@@ -33,7 +37,7 @@ def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--variant-dir", required=True)
-    parser.add_argument("--dataset-stem", default=DEFAULT_DATASET_STEM)
+    parser.add_argument("--dataset-name", default=DEFAULT_DATASET_NAME)
     parser.add_argument("--judge-model", default=DEFAULT_JUDGE_MODEL)
     args = parser.parse_args()
 
@@ -43,7 +47,7 @@ def main():
         model=args.judge_model,
         cache_path=variant_dir.parent / "judge_cache.json",
     )
-    print(evaluate_variant(variant_dir, args.dataset_stem, judge))
+    print(evaluate_variant(variant_dir, args.dataset_name, judge))
 
 
 if __name__ == "__main__":

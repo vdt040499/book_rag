@@ -1,12 +1,17 @@
 """Groq LLM-judge: extract a short answer and decide correctness (spec §6.1)."""
 import hashlib
 import json
+import logging
+import os
+import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
 from pydantic import BaseModel
 
 from Eval.utils.openai_json import chat_json
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_JUDGE_MODEL = "llama-3.3-70b-versatile"
 
@@ -41,16 +46,32 @@ class VietnameseJudge:
         self.model = model
         self.cache_path = Path(cache_path)
         self._chat = chat
-        self.cache = (
-            json.loads(self.cache_path.read_text(encoding="utf-8")) if self.cache_path.exists() else {}
-        )
+        self.cache = {}
+        if self.cache_path.exists():
+            try:
+                self.cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                logger.warning("Corrupted judge cache %s; starting with an empty cache", self.cache_path)
+                self.cache = {}
 
     @staticmethod
-    def cache_key(question: str, gold: Any, prediction: str) -> str:
-        return hashlib.sha256(f"{question}|{gold}|{prediction}".encode("utf-8")).hexdigest()
+    def cache_key(model: str, question: str, gold: Any, prediction: str) -> str:
+        return hashlib.sha256(f"{model}|{question}|{gold}|{prediction}".encode("utf-8")).hexdigest()
+
+    def _save_cache(self) -> None:
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=self.cache_path.parent, prefix=self.cache_path.name, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(self.cache, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, self.cache_path)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
 
     def judge(self, question: str, gold: Any, prediction: str, answer_format: str) -> JudgeResult:
-        key = self.cache_key(question, gold, prediction)
+        key = self.cache_key(self.model, question, gold, prediction)
         if key in self.cache:
             return JudgeResult(**self.cache[key])
         prompt = JUDGE_PROMPT.format(
@@ -63,6 +84,5 @@ class VietnameseJudge:
             reason=str(raw.get("reason", "")),
         )
         self.cache[key] = result.model_dump()
-        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self.cache_path.write_text(json.dumps(self.cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._save_cache()
         return result

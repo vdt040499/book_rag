@@ -68,13 +68,48 @@ def test_judge_caches_and_parses_string_booleans(tmp_path):
 def test_evaluate_variant_writes_eval_vi(tmp_path):
     from Scripts.vi_eval.evaluate import evaluate_variant
 
-    res_dir = tmp_path / "full" / "book-a" / "eval_sach_vi_qa_dataset_gbc"
+    res_dir = tmp_path / "full" / "book-a" / "eval_sach_vi_qa_gbc_standard"
     res_dir.mkdir(parents=True)
     (res_dir / "final_results.json").write_text(json.dumps([
         {"question": "q", "answer": "12", "answer_format": "Int", "question_type": "single",
          "doc_uuid": "book-a", "output": "12"},
     ]), encoding="utf-8")
     judge = SimpleNamespace(judge=lambda *a: JudgeResult(extracted="12", correct=True, reason=""))
-    out = evaluate_variant(tmp_path / "full", "sach_vi_qa_dataset", judge)
+    out = evaluate_variant(tmp_path / "full", "sach_vi_qa", judge)
     recs = json.loads(out.read_text(encoding="utf-8"))
     assert out.name == "eval_vi.json" and recs[0]["em"] == 1.0
+
+
+def test_evaluate_variant_raises_when_no_results(tmp_path):
+    from Scripts.vi_eval.evaluate import collect_results, evaluate_variant
+
+    (tmp_path / "full").mkdir()
+    with pytest.raises(FileNotFoundError):
+        collect_results(tmp_path / "full", "sach_vi_qa")
+    with pytest.raises(FileNotFoundError):
+        evaluate_variant(tmp_path / "full", "sach_vi_qa", SimpleNamespace(judge=None))
+
+
+def test_cache_key_includes_model(tmp_path):
+    calls = []
+
+    def fake_chat(client, model, prompt):
+        calls.append(model)
+        return {"extracted": "12", "correct": True, "reason": ""}
+
+    cache = tmp_path / "judge_cache.json"
+    a = VietnameseJudge(client=None, model="m1", cache_path=cache, chat=fake_chat)
+    a.judge("q", "g", "p", "Str")
+    b = VietnameseJudge(client=None, model="m2", cache_path=cache, chat=fake_chat)
+    b.judge("q", "g", "p", "Str")
+    assert calls == ["m1", "m2"]
+    c = VietnameseJudge(client=None, model="m1", cache_path=cache, chat=fake_chat)
+    c.judge("q", "g", "p", "Str")
+    assert calls == ["m1", "m2"]
+
+
+def test_corrupted_cache_does_not_crash(tmp_path):
+    cache = tmp_path / "judge_cache.json"
+    cache.write_text("{not json", encoding="utf-8")
+    judge = VietnameseJudge(client=None, model="m", cache_path=cache, chat=lambda *a: {})
+    assert judge.cache == {}
