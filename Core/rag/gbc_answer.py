@@ -15,6 +15,7 @@ from Core.prompts.gbc_prompt import (
     SYNTHESIS_SYS_PROMPT,
     SYNTHESIS_USER_PROMPT,
 )
+from Core.prompts.language_rule import answer_language_instruction, strip_answer_language_rule
 from Core.utils.utils import num_tokens, TextProcessor
 from Core.utils.table_utils import table2text
 from Core.rag.gbc_plan import SubQuestion
@@ -24,17 +25,22 @@ log = logging.getLogger(__name__)
 
 
 class AnswerAgent:
-    def __init__(self, llm: LLM, vlm: VLM, variant: str = None):
+    def __init__(self, llm: LLM, vlm: VLM, variant: str = None, language_sync: bool = True):
         self.llm = llm
         self.vlm = vlm
         self.variant = variant
+        # C2: keep answer-language instructions only when language sync is on.
+        self.language_sync = language_sync
+        if language_sync:
+            self.iter_sys_prompt = ITER_GENERATION_SYS_PROMPT
+            self.synthesis_sys_prompt = SYNTHESIS_SYS_PROMPT
+        else:
+            self.iter_sys_prompt = strip_answer_language_rule(ITER_GENERATION_SYS_PROMPT)
+            self.synthesis_sys_prompt = strip_answer_language_rule(SYNTHESIS_SYS_PROMPT)
 
     def _language_instruction(self, query: str) -> str:
-        """Return a strict language instruction aligned with the user's query."""
-        return (
-            "Important: Respond in the same language as the user's question. "
-            "If the user asks in Vietnamese, answer in Vietnamese."
-        )
+        """Return a strict language instruction aligned with the user's query (C2)."""
+        return answer_language_instruction(self.language_sync)
 
     def _prepare_evidence(
         self, retrieved_nodes: List[Dict]
@@ -78,7 +84,7 @@ class AnswerAgent:
             node_content = node.get("content", "")
             content = f"An image in Page: {page}, Caption: {node_content}"
             vlm_prompt = (
-                f"{ITER_GENERATION_SYS_PROMPT.strip()}\n\n"
+                f"{self.iter_sys_prompt.strip()}\n\n"
                 f"{VLM_GENERATION_USER_PROMPT.format(question=query, content=content).strip()}"
             )
             if img_path:
@@ -101,7 +107,7 @@ class AnswerAgent:
             )
             + graph_prompt_part
         )
-        system_prompt_tokens = num_tokens(ITER_GENERATION_SYS_PROMPT)
+        system_prompt_tokens = num_tokens(self.iter_sys_prompt)
         content_limit = (
             self.llm.config.max_tokens - system_prompt_tokens - base_prompt_tokens - 400
         )  # 400 as buffer
@@ -157,7 +163,7 @@ class AnswerAgent:
                 )
                 gen_memory = Memory()
                 gen_memory.add(
-                    Message(role="system", content=ITER_GENERATION_SYS_PROMPT)
+                    Message(role="system", content=self.iter_sys_prompt)
                 )
                 gen_memory.add(Message(role="user", content=user_prompt))
                 text_prompts.append(gen_memory)
@@ -182,7 +188,7 @@ class AnswerAgent:
                 + graph_prompt_part
             )
             gen_memory = Memory()
-            gen_memory.add(Message(role="system", content=ITER_GENERATION_SYS_PROMPT))
+            gen_memory.add(Message(role="system", content=self.iter_sys_prompt))
             gen_memory.add(Message(role="user", content=user_prompt))
             text_prompts.append(gen_memory)
 
@@ -275,7 +281,7 @@ class AnswerAgent:
             # Ensure image metadata itself does not overflow the VLM context window.
             image_meta_budget = (
                 max_tokens
-                - num_tokens(ITER_GENERATION_SYS_PROMPT)
+                - num_tokens(self.iter_sys_prompt)
                 - num_tokens(
                     VLM_ONE_GENERATION_USER_PROMPT.format(
                         question=query, content="", retrieved_content=""
@@ -296,7 +302,7 @@ class AnswerAgent:
                     question=query, content=image_meta, retrieved_content=""
                 )
             )
-            system_prompt_tokens = num_tokens(ITER_GENERATION_SYS_PROMPT)
+            system_prompt_tokens = num_tokens(self.iter_sys_prompt)
             content_limit = max_tokens - system_prompt_tokens - base_prompt_tokens - 400
 
             if graph_str:
@@ -309,7 +315,7 @@ class AnswerAgent:
                 include_graph_block=True,
             )
             vlm_prompt = (
-                f"{ITER_GENERATION_SYS_PROMPT.strip()}\n\n"
+                f"{self.iter_sys_prompt.strip()}\n\n"
                 f"{VLM_ONE_GENERATION_USER_PROMPT.format(question=query, content=image_meta, retrieved_content=retrieved_content).strip()}"
             )
             return [], [{"prompt": vlm_prompt, "image_url": img_path}]
@@ -323,7 +329,7 @@ class AnswerAgent:
             ) + num_tokens(ITER_GENERATION_GRAPH.format(knowledge_graph_subgraph=""))
             graph_budget = (
                 self.llm.config.max_tokens
-                - num_tokens(ITER_GENERATION_SYS_PROMPT)
+                - num_tokens(self.iter_sys_prompt)
                 - graph_overhead_tokens
                 - 400
             )
@@ -348,7 +354,7 @@ class AnswerAgent:
             )
             + graph_prompt_part
         )
-        system_prompt_tokens = num_tokens(ITER_GENERATION_SYS_PROMPT)
+        system_prompt_tokens = num_tokens(self.iter_sys_prompt)
         content_limit = (
             self.llm.config.max_tokens - system_prompt_tokens - base_prompt_tokens - 400
         )
@@ -365,7 +371,7 @@ class AnswerAgent:
         )
 
         gen_memory = Memory()
-        gen_memory.add(Message(role="system", content=ITER_GENERATION_SYS_PROMPT))
+        gen_memory.add(Message(role="system", content=self.iter_sys_prompt))
         gen_memory.add(Message(role="user", content=user_prompt))
         return [gen_memory], []
 
@@ -431,7 +437,7 @@ class AnswerAgent:
             user_question=query, partial_answers_str=partial_answers_str
         )
         synthesis_memory = Memory()
-        synthesis_memory.add(Message(role="system", content=SYNTHESIS_SYS_PROMPT))
+        synthesis_memory.add(Message(role="system", content=self.synthesis_sys_prompt))
         synthesis_memory.add(Message(role="user", content=synthesis_user_prompt))
 
         try:
@@ -701,7 +707,7 @@ Your concise analysis of this single piece of evidence:
             user_question=original_query, partial_answers_str=partial_answers_str
         )
         synthesis_memory = Memory()
-        synthesis_memory.add(Message(role="system", content=SYNTHESIS_SYS_PROMPT))
+        synthesis_memory.add(Message(role="system", content=self.synthesis_sys_prompt))
         synthesis_memory.add(Message(role="user", content=synthesis_user_prompt))
 
         try:

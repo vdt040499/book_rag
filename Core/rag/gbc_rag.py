@@ -86,6 +86,7 @@ class GBCRAG(BaseRAG):
             llm=self.llm,
             vlm=self.vlm,
             variant=self.variant,
+            language_sync=self.flags.c2_language_sync,
         )
         self.retriever = Retriever(
             variant=self.variant,

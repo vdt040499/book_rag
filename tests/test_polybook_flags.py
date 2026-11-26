@@ -88,3 +88,42 @@ def test_resolve_enrich_context_reads_polybook():
     assert _resolve_enrich_context(on) is True
     assert _resolve_enrich_context(off) is False
     assert _resolve_enrich_context(SimpleNamespace(cfg=None)) is True
+
+
+def test_strip_answer_language_rule_on_real_prompts():
+    from Core.prompts.gbc_prompt import ITER_GENERATION_SYS_PROMPT, SYNTHESIS_SYS_PROMPT
+    from Core.prompts.language_rule import strip_answer_language_rule
+
+    for prompt in (ITER_GENERATION_SYS_PROMPT, SYNTHESIS_SYS_PROMPT):
+        assert "same language" in prompt.lower()
+        stripped = strip_answer_language_rule(prompt)
+        assert "same language" not in stripped.lower()
+        assert "vietnamese" not in stripped.lower()
+        assert stripped.strip()
+
+
+def test_answer_language_instruction():
+    from Core.prompts.language_rule import answer_language_instruction
+
+    assert "Vietnamese" in answer_language_instruction(True)
+    assert answer_language_instruction(False) == ""
+
+
+def test_answer_agent_language_sync_flag():
+    from Core.rag.gbc_answer import AnswerAgent
+
+    on = AnswerAgent(llm=None, vlm=None)
+    off = AnswerAgent(llm=None, vlm=None, language_sync=False)
+    assert "Vietnamese" in on._language_instruction("Câu hỏi?")
+    assert off._language_instruction("Câu hỏi?") == ""
+    assert "same language" in on.iter_sys_prompt.lower()
+    assert "same language" not in off.iter_sys_prompt.lower()
+    assert "same language" not in off.synthesis_sys_prompt.lower()
+
+
+def test_tree_node_summary_uses_shared_language_helpers():
+    import Core.pipelines.tree_node_summary as tns
+    from Core.utils import polybook_flags as pf
+
+    assert tns.get_language_name is pf.get_language_name
+    assert tns.summary_language is pf.summary_language

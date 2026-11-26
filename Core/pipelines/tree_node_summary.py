@@ -5,21 +5,11 @@ from Core.prompts.summary_prompt import NODE_SUMMARY_PROMPT, SEC_SUMMARY_PROMPT
 from Core.provider.llm import LLM
 from Core.provider.vlm import VLM
 from Core.utils.utils import num_tokens, TextProcessor
+from Core.utils.polybook_flags import get_language_name, summary_language  # noqa: F401
 import os
 import logging
 
 log = logging.getLogger(__name__)
-
-
-def get_language_name(lang_code: str) -> str:
-    lang_map = {
-        "vi": "Vietnamese",
-        "en": "English",
-        "zh": "Chinese",
-        "ja": "Japanese",
-        "ko": "Korean",
-    }
-    return lang_map.get(lang_code.lower(), "the same as the document")
 
 
 def get_node_summary_prompt(tree_node: TreeNode, max_token: int, language: str = "Vietnamese") -> str:
@@ -212,9 +202,8 @@ def generate_tree_node_summary(
             if node == tree_index.root_node:
                 # we skip the root node
                 continue
-            # Get language from tree config
-            lang_code = tree_index.cfg.mineru.lang if hasattr(tree_index.cfg, 'mineru') else "vi"
-            lang_name = get_language_name(lang_code)
+            # C2: document language when language sync is on, English otherwise.
+            lang_name = summary_language(tree_index.cfg)
 
             children_len = len(node.children)
             if children_len == 0:
