@@ -13,7 +13,7 @@ from Eval.utils.openai_json import chat_json
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_JUDGE_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_JUDGE_MODEL = "openai/gpt-oss-20b"  # llama-3.3-70b retired on Groq free tier; differs from the answerer (gpt-oss-120b)
 
 JUDGE_PROMPT = """Bạn là giám khảo chấm câu trả lời cho hệ thống hỏi đáp trên sách tiếng Việt.
 Cho câu hỏi, đáp án chuẩn và câu trả lời của mô hình, hãy:

@@ -83,7 +83,7 @@ Schema mở rộng từ MMLongBench để dùng lại `Eval/utils/mmlong_eval.py
 
 ### 3.4 Quy trình
 
-1. **Sinh:** `generate_qa.py --doc <uuid>` sinh **dư gấp 2** (khoảng 40 câu/sách) vào `outputs/vi_qa/drafts/<doc_uuid>.json`. Model sinh mặc định là **Gemini** (hoặc Groq `llama-3.3-70b-versatile` qua `--provider groq`), khác model trả lời (model trả lời) để tránh thiên vị. Đầu vào là cây đã build (nội dung nút + `page_idx` + đường dẫn section).
+1. **Sinh:** `generate_qa.py --doc <uuid>` sinh **dư gấp 2** (khoảng 40 câu/sách) vào `outputs/vi_qa/drafts/<doc_uuid>.json`. Model sinh mặc định là **Gemini** (hoặc Groq `openai/gpt-oss-20b` qua `--provider groq`), khác model trả lời (model trả lời) để tránh thiên vị. Đầu vào là cây đã build (nội dung nút + `page_idx` + đường dẫn section).
    Với 4 draft `unanswerable` sinh dư mỗi sách, mỗi job dùng section trọng tâm (focus) khác nhau nên không bị trùng lặp.
 2. **Duyệt tay:** Tân và Thiện chia sách cho nhau. Một câu đạt yêu cầu khi có bằng chứng đúng trang, đáp án không mơ hồ, và tiếng Việt tự nhiên. Người duyệt sửa trực tiếp trong JSON và đặt `verified: true`.
 3. **Finalize:** `finalize_qa.py` thực hiện các việc sau:

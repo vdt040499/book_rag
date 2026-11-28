@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 OVERGEN = 2
 DEFAULT_GEN_MODEL = "gemini-2.5-flash"
-GROQ_GEN_MODEL = "llama-3.3-70b-versatile"  # must differ from the model that answers (e.g. openai/gpt-oss-120b)
+GROQ_GEN_MODEL = "openai/gpt-oss-20b"  # llama-3.3-70b was retired on Groq free tier (2026-08-16); keep it different from the answering model (gpt-oss-120b)
 VALID_FORMATS = {"Str", "Int", "Float", "List"}
 
 COMMON_RULES = (

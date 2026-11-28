@@ -176,7 +176,7 @@ def test_resolve_provider():
     from Scripts.vi_eval.generate_qa import resolve_provider
 
     url, env, model = resolve_provider("groq")
-    assert (env, model) == ("GROQ_API_KEY", "llama-3.3-70b-versatile") and "groq.com" in url
+    assert (env, model) == ("GROQ_API_KEY", "openai/gpt-oss-20b") and "groq.com" in url
     url, env, model = resolve_provider("gemini")
     assert (env, model) == ("GEMINI_API_KEY", "gemini-2.5-flash") and "generativelanguage" in url
     assert resolve_provider("groq", "other-model")[2] == "other-model"
