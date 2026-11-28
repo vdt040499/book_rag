@@ -1054,6 +1054,12 @@ class KGExtractor:
                     source_ids={res_obj["node_idx"]},
                 )
 
+                # C3: a relation endpoint must not smuggle a noisy name back in as an UNKNOWN entity
+                # (the noise filter above has already run). The caller drops the relation.
+                if self.flags.c3_robust_retrieval and self._is_noisy_entity(new_entity):
+                    logger.info(f"C3: dropping relation endpoint with a noisy name: '{relation_entity_name[:80]}'")
+                    return None
+
                 # Add the new entity to the main list and the name to the set
                 res_obj.get("entities", []).append(new_entity)
                 entity_name_set.add(relation_entity_name)
@@ -1104,6 +1110,8 @@ class KGExtractor:
 
             repaired_src_name = relation_name_refine(src_name, entity_name_set, res)
             repaired_tgt_name = relation_name_refine(tgt_name, entity_name_set, res)
+            if repaired_src_name is None or repaired_tgt_name is None:
+                continue
             if repaired_src_name == repaired_tgt_name:
                 continue
 

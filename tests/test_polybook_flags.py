@@ -283,3 +283,33 @@ def test_retrieve_root_fallback_only_with_c3():
     GBCRAG._retrieve(build(PolyBookConfig(c3_robust_retrieval=False)), "q", ctx_off)
     assert calls == []
     assert ctx_off.retrieval_sec_ids == []
+
+
+def test_res_repair_c3_blocks_noisy_names_reintroduced_by_relations():
+    from Core.Index.Graph import Entity, Relationship
+
+    noisy = "một tên thực thể rất dài quá mức cho phép"
+
+    def res():
+        return {
+            "node_idx": 0,
+            "entities": [
+                Entity(entity_name="Chốt sale", entity_type="concept", description="x"),
+                Entity(entity_name="Khách hàng", entity_type="person", description="z"),
+            ],
+            "relations": [
+                Relationship(src_entity_name="Chốt sale", tgt_entity_name=noisy,
+                             relation_name="liên quan", description="d"),
+                Relationship(src_entity_name="Chốt sale", tgt_entity_name="Khách hàng",
+                             relation_name="tác động", description="d"),
+            ],
+        }
+
+    on = _make_kg_extractor(PolyBookConfig()).res_repair(res())
+    off = _make_kg_extractor(PolyBookConfig(c3_robust_retrieval=False)).res_repair(res())
+    # C3 on: the noisy endpoint is not re-created as an UNKNOWN entity and its relation is dropped
+    assert noisy not in {e.entity_name for e in on["entities"]}
+    assert [r.tgt_entity_name for r in on["relations"]] == ["khách hàng"]  # names are lower-cased by res_repair
+    # C3 off (baseline): original behaviour, the entity is created and the relation kept
+    assert noisy in {e.entity_name for e in off["entities"]}
+    assert len(off["relations"]) == 2
