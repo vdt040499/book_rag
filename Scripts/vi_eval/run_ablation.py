@@ -169,6 +169,10 @@ class Runner:
         self.status_path.parent.mkdir(parents=True, exist_ok=True)
         self.status_path.write_text(json.dumps(self.status, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    def _forget(self, variant: str, step: str) -> None:
+        """Drop a recorded step (e.g. an old failed/skipped seed) once it no longer applies."""
+        self.status.get(variant, {}).pop(step, None)
+
     def cfg_path(self, variant: str) -> Path:
         return self.out / "configs" / f"{variant}.yaml"
 
@@ -233,6 +237,7 @@ class Runner:
             parent_doc = self.out / step.parent / doc
             child_doc = self.out / step.variant / doc
             if child_doc.exists():
+                self._forget(step.variant, f"seed:{doc}")  # a stale "skipped" from an earlier attempt
                 continue
             if not self.dry_run and not index_complete(parent_doc, self.vdb_dir_name):
                 self.log(f"skip seed {step.variant}/{doc}: parent {step.parent} index incomplete")
@@ -243,6 +248,7 @@ class Runner:
             if not self.dry_run:
                 (self.out / step.variant).mkdir(parents=True, exist_ok=True)
                 seed_from_parent(parent_doc, child_doc, step.rebuild, self.vdb_dir_name)
+                self._forget(step.variant, f"seed:{doc}")
         return all_ok
 
     def _incomplete_docs(self, variant: str, check) -> List[str]:

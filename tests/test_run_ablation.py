@@ -219,3 +219,19 @@ def test_prepare_refuses_empty_dataset(tmp_path):
     with pytest.raises(SystemExit) as exc:
         runner.prepare()
     assert "No questions" in str(exc.value)
+
+
+def test_stale_seed_skip_is_cleared_after_successful_seed(tmp_path):
+    from Scripts.vi_eval.run_ablation import BUILD_ORDER
+
+    runner = _live_runner(tmp_path, ["full", "no_c1"], _recording_executor([]))
+    step = next(s for s in BUILD_ORDER if s.variant == "no_c1")
+    doc = runner.docs[0]
+    # a complete parent index plus a stale "skipped" left by an earlier failed attempt
+    parent = runner.out / "full" / doc
+    (parent / "Tree_vdb").mkdir(parents=True)
+    (parent / "tree.pkl").write_text("x")
+    (parent / "graph_data.json").write_text("{}")
+    runner.status.setdefault("no_c1", {})[f"seed:{doc}"] = {"status": "skipped", "detail": "parent index incomplete"}
+    assert runner.seed(step) is True
+    assert f"seed:{doc}" not in runner.status["no_c1"]
