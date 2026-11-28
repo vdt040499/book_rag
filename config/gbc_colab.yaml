@@ -32,7 +32,7 @@ index:
 mineru:
   backend: pipeline   # nhẹ hơn vlm-transformers, hợp T4
   method: auto
-  lang: en            # đổi thành vi cho sách tiếng Việt (kiểm tra MinerU hỗ trợ)
+  lang: en            # sách tiếng Việt: dùng 'latin' (MinerU không có mã 'vi'); notebook colab_ablation tự đặt
 
 tree:
   node_keywords: False
