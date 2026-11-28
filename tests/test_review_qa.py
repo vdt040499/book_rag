@@ -45,6 +45,7 @@ def test_apply_marks_verified_and_keeps_unchanged_answer_types(drafts, tmp_path)
 def test_apply_applies_edits_and_parses_list(drafts, tmp_path):
     rows = export_rows(drafts)
     rows[0]["question"] = "Ai là người quyết định lộ trình?"
+    rows[0]["keep"] = "x"
     rows[1]["answer"] = '["a", "b", "c"]'
     rows[1]["keep"] = "yes"
     rows[1]["reviewer_note"] = "thêm c"
@@ -57,13 +58,38 @@ def test_apply_applies_edits_and_parses_list(drafts, tmp_path):
     assert json.loads((tmp_path / "out2" / "d.json").read_text(encoding="utf-8"))[1]["answer"] == "['x', 'y']"
 
 
-def test_apply_rejects_bad_list_and_unknown_ids(drafts, tmp_path):
+def test_apply_collects_all_errors_for_kept_rows_only(drafts, tmp_path):
     rows = export_rows(drafts)
-    rows[1]["answer"] = "a, b"
-    with pytest.raises(ValueError, match="JSON array"):
+    rows[1]["answer"] = "a, b"          # bad List, but row not kept -> ignored
+    rows[2]["answer"] = "tám"           # bad Int, kept -> error
+    rows[2]["keep"] = "x"
+    rows[0]["keep"] = "x"
+    rows[0]["answer_format"] = "Bogus"  # kept -> error
+    with pytest.raises(ValueError) as exc:
         apply_rows(rows, drafts, tmp_path / "out")
+    msg = str(exc.value)
+    assert "2 problem(s)" in msg and "d#2" in msg and "d#0" in msg and "d#1" not in msg
     with pytest.raises(ValueError, match="does not match"):
         apply_rows([{"id": "zzz#0"}], drafts, tmp_path / "out")
+
+
+def test_apply_honours_format_and_pages_edits(drafts, tmp_path):
+    rows = export_rows(drafts)
+    rows[2]["keep"] = "x"
+    rows[2]["answer_format"] = "List"
+    rows[2]["answer"] = '["8", "9"]'
+    rows[2]["evidence_pages"] = "[1, 12]"
+    apply_rows(rows, drafts, tmp_path / "out")
+    rec = json.loads((tmp_path / "out" / "d.json").read_text(encoding="utf-8"))[2]
+    assert rec["answer_format"] == "List" and rec["answer"] == "['8', '9']" and rec["evidence_pages"] == "[1, 12]"
+
+
+def test_unkept_rows_are_not_edited(drafts, tmp_path):
+    rows = export_rows(drafts)
+    rows[0]["question"] = "đã sửa nhưng không giữ"
+    apply_rows(rows, drafts, tmp_path / "out")
+    rec = json.loads((tmp_path / "out" / "d.json").read_text(encoding="utf-8"))[0]
+    assert rec["question"] == "Ai quyết định?" and rec["verified"] is False
 
 
 def test_cli_roundtrip_through_csv(drafts, tmp_path):
