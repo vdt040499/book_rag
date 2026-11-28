@@ -103,7 +103,10 @@ def check_c1(base: Path, doc: str, collection: str) -> None:
     print("\nC1 (context enrichment): full vs no_c1")
     data = {}
     for variant in ("full", "no_c1"):
-        client = chromadb.PersistentClient(path=str(base / variant / doc / "Tree_vdb"))
+        vdb_path = base / variant / doc / "Tree_vdb"
+        if not vdb_path.exists():  # PersistentClient would silently create an empty DB directory here
+            raise FileNotFoundError(f"{vdb_path} does not exist")
+        client = chromadb.PersistentClient(path=str(vdb_path))
         res = client.get_collection(collection).get(include=["documents", "embeddings"])
         data[variant] = res
         docs = res.get("documents") or []
