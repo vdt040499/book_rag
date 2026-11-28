@@ -1,82 +1,22 @@
 [
   {
-    "doc_uuid": "12-tuyet-ky-ban-hang-brian-tracy",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/12-tuyet-ky-ban-hang-brian-tracy.pdf"
+    "doc_uuid": "luat-du-lieu-2024",
+    "doc_path": "data/sach/luat-du-lieu-2024.pdf"
   },
   {
-    "doc_uuid": "ai-lay-mieng-phomat",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Ai lay mieng phomat cua toi.pdf"
+    "doc_uuid": "ml-co-ban-giam-chieu-du-lieu",
+    "doc_path": "data/sach/ml-co-ban-giam-chieu-du-lieu.pdf"
   },
   {
-    "doc_uuid": "bi-quyet-gay-dung",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Bi Quyet Gay Dung Co Nghiep Bac Ty.pdf"
+    "doc_uuid": "ml-co-ban-he-thong-goi-y",
+    "doc_path": "data/sach/ml-co-ban-he-thong-goi-y.pdf"
   },
   {
-    "doc_uuid": "chiec-lexus-va-cay-oliu",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Chiec Lexus va cay oliu.pdf"
+    "doc_uuid": "ml-co-ban-knn-kmeans-naive-bayes",
+    "doc_path": "data/sach/ml-co-ban-knn-kmeans-naive-bayes.pdf"
   },
   {
-    "doc_uuid": "chien-thang-con-quy",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/chien-thang-con-quy-trong-ban-napoleon-hill.pdf"
-  },
-  {
-    "doc_uuid": "con-duong-phia-truoc",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Con_duong_phia_truoc__Bill_Gates.pdf"
-  },
-  {
-    "doc_uuid": "dac-nhan-tam",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Dac Nhan Tam.pdf"
-  },
-  {
-    "doc_uuid": "dam-nghi-lon",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Dam Nghi Lon.pdf"
-  },
-  {
-    "doc_uuid": "danh-cap-y-tuong",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Danh Cap Y Tuong.pdf"
-  },
-  {
-    "doc_uuid": "doc-vi-bat-ky-ai",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Doc vi bat ky ai.pdf"
-  },
-  {
-    "doc_uuid": "doc-vi-khach-hang",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Doc vi khach hang - Michael Wilkinson.pdf"
-  },
-  {
-    "doc_uuid": "dung-bao-gio-di-an",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/dung-bao-gio-di-an-mot-minh.pdf"
-  },
-  {
-    "doc_uuid": "khac-biet-hay-la-chet",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Khác biệt hay là chết.pdf"
-  },
-  {
-    "doc_uuid": "kotler-ban-ve-tiep-thi",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Kotler - Ban Ve Tiep Thi - Philip Kotler.pdf"
-  },
-  {
-    "doc_uuid": "ngay-xua-co-mot-con-bo",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Ngay Xua Co Mot Con Bo - Camilo Cruz.pdf"
-  },
-  {
-    "doc_uuid": "nghi-lon-de-thanh-cong",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Nghi lon de thanh cong.pdf"
-  },
-  {
-    "doc_uuid": "quang-ganh-lo-di",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/quang-ganh-lo-di-va-vui-song.pdf"
-  },
-  {
-    "doc_uuid": "success-through-positive",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/Success Through A Possitive Mental Attitude VN - Napoleon Hill.pdf"
-  },
-  {
-    "doc_uuid": "think-grow-rich",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/think-grow-rich-nghi-lon-va-lam-giau.pdf"
-  },
-  {
-    "doc_uuid": "tuoi-tre-dang-gia",
-    "doc_path": "/Users/tanvo/Documents/PROJECTS/PolyBookRAG/data/sach/tuoi-tre-dang-gia-bao-nhieu-rosie-nguyen.pdf"
+    "doc_uuid": "ml-co-ban-svm",
+    "doc_path": "data/sach/ml-co-ban-svm.pdf"
   }
 ]
