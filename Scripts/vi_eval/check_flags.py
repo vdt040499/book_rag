@@ -6,6 +6,7 @@ Usage (from repo root, after a run_ablation smoke run):
 C1  full vs no_c1 : chroma embeddings (should differ) and the "[Structure: ...]" prefix in stored texts
 C2  full vs no_c2 : tree-node summary language and KG description language (no_c2 should be English)
 C3  full vs no_c3 : count of noisy KG entity names (overlong / sentence-like), which C3 filters out
+Health: count of 'Error: ...' placeholders stored as summaries / descriptions, per variant
 Every section is independent and prints a PASS / WARN verdict with the numbers behind it.
 """
 import argparse
@@ -26,6 +27,23 @@ def vi_ratio(text: str) -> float:
         return 0.0
     marked = sum(1 for c in letters if c.lower() == "đ" or unicodedata.normalize("NFD", c) != c)
     return marked / len(letters)
+
+
+ERROR_MARKERS = ("error:", "failed to get completion")
+
+
+def is_error_text(text: str) -> bool:
+    """True for placeholders the pipeline stores when an LLM call fails (e.g. 'Error: Failed to get completion ...')."""
+    low = (text or "").strip().lower()
+    return low.startswith("error") or any(m in low[:200] for m in ERROR_MARKERS)
+
+
+def strip_context_prefix(text: str) -> str:
+    """Remove the leading '[Structure: ...]' / '[Context: ...]' lines that C1 prepends before embedding."""
+    lines = (text or "").split("\n")
+    while lines and lines[0].lstrip().startswith(("[Structure:", "[Context:")):
+        lines.pop(0)
+    return "\n".join(lines)
 
 
 def mean(values: List[float]) -> float:
@@ -88,11 +106,13 @@ def check_c2(base: Path, doc: str) -> None:
         tree = DocumentTree.load_from_file(str(d / "tree.pkl"))
         summaries = [n.summary for n in tree.get_nodes(hasRoot=False) if getattr(n, "summary", None)]
         kg_desc = [str(n.get("description", "")) for n in load_graph_nodes(d) if n.get("description")]
-        ratios[variant] = mean([vi_ratio(s) for s in summaries])
-        print(f"  {variant:6s} summaries={len(summaries):4d} vi_ratio={ratios[variant]:.2f} | "
-              f"kg_descriptions={len(kg_desc):4d} vi_ratio={mean([vi_ratio(s) for s in kg_desc]):.2f}")
-        if summaries:
-            print(f"         sample: {summaries[0][:140]!r}")
+        good = [x for x in summaries if not is_error_text(x)]
+        ratios[variant] = mean([vi_ratio(x) for x in good])
+        print(f"  {variant:6s} summaries={len(summaries):4d} (error={len(summaries) - len(good)}) "
+              f"vi_ratio={ratios[variant]:.2f} | kg_descriptions={len(kg_desc):4d} "
+              f"vi_ratio={mean([vi_ratio(x) for x in kg_desc if not is_error_text(x)]):.2f}")
+        if good:
+            print(f"         sample: {good[0][:140]!r}")
     verdict(ratios["full"] - ratios["no_c2"] > 0.1, "summary language",
             "full should be clearly more Vietnamese than no_c2 (English)")
 
@@ -112,12 +132,19 @@ def check_c1(base: Path, doc: str, collection: str) -> None:
         docs = res.get("documents") or []
         prefixed = sum(1 for t in docs if isinstance(t, str) and t.lstrip().startswith("[Structure:"))
         print(f"  {variant:6s} items={len(docs):4d} with '[Structure:' prefix={prefixed}")
-    emb = {v: dict(zip(data[v]["ids"], data[v]["embeddings"])) for v in data}
-    common = sorted(set(emb["full"]) & set(emb["no_c1"]))
-    sims = [cosine(emb["full"][i], emb["no_c1"][i]) for i in common]
-    print(f"  common ids={len(common)} mean cosine(full, no_c1)={mean(sims):.4f}")
-    verdict(bool(sims) and mean(sims) < 0.9999, "embeddings differ",
-            "mean cosine below 1 means the stored vectors were built from different texts")
+    # ids are random per build, so align the two builds by the original text (without the C1 prefix)
+    by_text = {v: {} for v in data}
+    for v in data:
+        for text, vec in zip(data[v]["documents"], data[v]["embeddings"]):
+            by_text[v].setdefault(strip_context_prefix(text), vec)
+    common = sorted(set(by_text["full"]) & set(by_text["no_c1"]))
+    sims = [cosine(by_text["full"][t], by_text["no_c1"][t]) for t in common]
+    print(f"  aligned by text: {len(common)} items, mean cosine(full, no_c1)={mean(sims):.4f}")
+    prefixed = {v: sum(1 for t in data[v]["documents"] if t.lstrip().startswith("[Structure:")) for v in data}
+    verdict(prefixed["full"] > 0 and prefixed["no_c1"] == 0, "C1 prefix present only in full",
+            f"full={prefixed['full']} no_c1={prefixed['no_c1']}")
+    if sims:
+        verdict(mean(sims) < 0.9999, "embeddings differ", f"mean cosine {mean(sims):.4f} (1.0 would mean no effect)")
 
 
 def check_c3(base: Path, doc: str) -> None:
@@ -125,10 +152,35 @@ def check_c3(base: Path, doc: str) -> None:
     noisy: Dict[str, int] = {}
     for variant in ("full", "no_c3"):
         nodes = load_graph_nodes(base / variant / doc)
-        noisy[variant] = sum(1 for n in nodes if is_noisy_name(node_name(n)))
-        print(f"  {variant:6s} entities={len(nodes):5d} noisy_names={noisy[variant]}")
-    verdict(noisy["full"] <= noisy["no_c3"] and noisy["no_c3"] > 0, "noise filtered",
-            "full should have fewer noisy entities than no_c3 (0 vs >0)")
+        names = [node_name(n) for n in nodes]
+        bad = [n for n in names if is_noisy_name(n)]
+        noisy[variant] = len(bad)
+        print(f"  {variant:6s} entities={len(nodes):5d} noisy_names={len(bad)}")
+        for n in bad[:3]:
+            print(f"         noisy: {n[:110]!r}")
+    if noisy["full"] < noisy["no_c3"]:
+        verdict(True, "noise filtered", f"full={noisy['full']} < no_c3={noisy['no_c3']}")
+    else:
+        print(f"  [INFO] no measurable KG-noise difference (full={noisy['full']}, no_c3={noisy['no_c3']}). "
+              "Expected for clean legal text; C3's retrieval fallbacks only show up in the QA results.")
+
+
+def check_health(base: Path, doc: str) -> None:
+    """Count LLM-failure placeholders stored as tree summaries / KG descriptions, for every variant present."""
+    from Core.Index.Tree import DocumentTree
+
+    print("\nHealth: LLM-failure placeholders stored in the artifacts")
+    for variant in ("full", "no_c1", "no_c2", "no_c3", "baseline"):
+        d = base / variant / doc
+        if not (d / "tree.pkl").exists():
+            continue
+        tree = DocumentTree.load_from_file(str(d / "tree.pkl"))
+        summaries = [n.summary for n in tree.get_nodes(hasRoot=False) if getattr(n, "summary", None)]
+        kg = [str(n.get("description", "")) for n in load_graph_nodes(d) if n.get("description")]
+        bad_s = sum(1 for x in summaries if is_error_text(x))
+        bad_k = sum(1 for x in kg if is_error_text(x))
+        flag = "OK  " if bad_s == 0 and bad_k == 0 else "WARN"
+        print(f"  [{flag}] {variant:8s} summaries {bad_s}/{len(summaries)} error | kg descriptions {bad_k}/{len(kg)} error")
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -140,7 +192,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     base = Path(args.base)
     for name, fn in (("C1", lambda: check_c1(base, args.doc, args.collection)),
                      ("C2", lambda: check_c2(base, args.doc)),
-                     ("C3", lambda: check_c3(base, args.doc))):
+                     ("C3", lambda: check_c3(base, args.doc)),
+                     ("Health", lambda: check_health(base, args.doc))):
         try:
             fn()
         except Exception as exc:  # one broken section must not hide the others

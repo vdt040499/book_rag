@@ -1,5 +1,6 @@
 from Scripts.vi_eval.check_flags import (
-    cosine, find_nodes, is_noisy_name, load_graph_nodes, mean, node_name, vi_ratio,
+    cosine, find_nodes, is_error_text, is_noisy_name, load_graph_nodes, mean, node_name,
+    strip_context_prefix, vi_ratio,
 )
 
 
@@ -41,3 +42,17 @@ def test_cosine_and_mean():
     assert abs(cosine([1, 0], [0, 1])) < 1e-9
     assert cosine([0, 0], [1, 1]) == 0.0
     assert mean([]) == 0.0 and mean([1, 3]) == 2
+
+
+def test_is_error_text():
+    assert is_error_text("Error: Failed to get completion after multiple retries")
+    assert is_error_text("  error getting summary")
+    assert not is_error_text("Phần này trình bày toàn văn Luật Dữ liệu")
+    assert not is_error_text("")
+
+
+def test_strip_context_prefix():
+    text = "[Structure: A > B]\n[Context: tóm tắt]\nNội dung gốc\ndòng hai"
+    assert strip_context_prefix(text) == "Nội dung gốc\ndòng hai"
+    assert strip_context_prefix("[Structure: A]\nnội dung") == "nội dung"
+    assert strip_context_prefix("không có tiền tố") == "không có tiền tố"
