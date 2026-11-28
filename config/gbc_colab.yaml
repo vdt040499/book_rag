@@ -14,7 +14,7 @@ llm:
   temperature: 0.1
   frequency_penalty: 0.0
   presence_penalty: 0.0
-  max_workers: 2   # Groq free tier giới hạn RPM/TPM; tăng nếu không bị 429
+  max_workers: 4   # Groq free tier giới hạn RPM/TPM; tăng nếu không bị 429
 
 # Không dùng VLM (image_description_force: False) nên mục này không được gọi.
 vlm:
