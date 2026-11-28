@@ -1,8 +1,9 @@
 """Generate draft Vietnamese QA (2x over-generation) for review.
 
 Usage (from repo root):
-  GEMINI_API_KEY=... python -m Scripts.vi_eval.generate_qa \
+  GROQ_API_KEY=... python -m Scripts.vi_eval.generate_qa --provider groq \
       --working-dir outputs/vi_ablation/full --dataset cfg/sach_dataset.json --docs <uuid1,uuid2>
+  (default provider is gemini and needs GEMINI_API_KEY)
 """
 import argparse
 import json
@@ -24,6 +25,7 @@ log = logging.getLogger(__name__)
 
 OVERGEN = 2
 DEFAULT_GEN_MODEL = "gemini-2.5-flash"
+GROQ_GEN_MODEL = "llama-3.3-70b-versatile"  # must differ from the model that answers (e.g. openai/gpt-oss-120b)
 VALID_FORMATS = {"Str", "Int", "Float", "List"}
 
 COMMON_RULES = (
@@ -34,6 +36,17 @@ COMMON_RULES = (
     '- Nếu không thể đặt câu hỏi đạt yêu cầu, trả về {"skip": true}.\n'
     'Chỉ trả về một đối tượng JSON: {"question": "...", "answer": ..., "answer_format": "...", "skip": false}'
 )
+
+
+def resolve_provider(provider: str, model: Optional[str] = None):
+    """Return (base_url, api_key_env, model) for the QA-generation LLM."""
+    from Eval.utils.openai_json import GEMINI_BASE_URL, GROQ_BASE_URL
+
+    if provider == "gemini":
+        return GEMINI_BASE_URL, "GEMINI_API_KEY", model or DEFAULT_GEN_MODEL
+    if provider == "groq":
+        return GROQ_BASE_URL, "GROQ_API_KEY", model or GROQ_GEN_MODEL
+    raise ValueError(f"unknown provider {provider!r} (expected 'gemini' or 'groq')")
 
 
 def _passage(node: dict, limit: int = 4000) -> str:
@@ -146,21 +159,23 @@ def generate_for_doc(tree, doc_uuid: str, doc_path: str, ask: Callable[[str], di
 
 def main():
     from Core.Index.Tree import DocumentTree
-    from Eval.utils.openai_json import GEMINI_BASE_URL, chat_json, make_client
+    from Eval.utils.openai_json import chat_json, make_client
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--working-dir", default="outputs/vi_ablation/full")
     parser.add_argument("--dataset", default="cfg/sach_dataset.json")
     parser.add_argument("--docs", required=True, help="Comma-separated doc_uuid list")
     parser.add_argument("--out", default="outputs/vi_qa/drafts")
-    parser.add_argument("--model", default=DEFAULT_GEN_MODEL)
+    parser.add_argument("--provider", choices=["gemini", "groq"], default="gemini")
+    parser.add_argument("--model", default=None, help="default depends on --provider")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--force", action="store_true", help="Overwrite existing drafts (loses review edits!)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
 
     doc_paths = {d["doc_uuid"]: d["doc_path"] for d in json.loads(Path(args.dataset).read_text(encoding="utf-8"))}
-    client = make_client(GEMINI_BASE_URL, "GEMINI_API_KEY")
+    base_url, key_env, model = resolve_provider(args.provider, args.model)
+    client = make_client(base_url, key_env)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -172,7 +187,7 @@ def main():
         tree = DocumentTree.load_from_file(str(Path(args.working_dir) / doc_uuid / "tree.pkl"))
         records = generate_for_doc(
             tree, doc_uuid, doc_paths[doc_uuid],
-            ask=lambda prompt: chat_json(client, args.model, prompt),
+            ask=lambda prompt: chat_json(client, model, prompt),
             rng=random.Random(args.seed),
         )
         out_file.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
