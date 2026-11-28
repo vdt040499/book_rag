@@ -22,8 +22,8 @@ def get_language_name(lang_code: str) -> str:
 
 
 def summary_language(cfg: Any) -> str:
-    """Language for tree-node summaries: document language with C2, English without."""
-    if not polybook_flags(cfg).c2_language_sync:
+    """Language for tree-node summaries: polybook.language with C2, English without."""
+    flags = polybook_flags(cfg)
+    if not flags.c2_language_sync:
         return "English"
-    mineru = getattr(cfg, "mineru", None)
-    return get_language_name(getattr(mineru, "lang", None) or "vi")
+    return get_language_name(flags.language)

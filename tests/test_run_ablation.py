@@ -24,7 +24,7 @@ def test_build_order_parents_first_and_flags_cover_all():
         seen.add(step.variant)
     assert seen == set(VARIANT_FLAGS)
     assert VARIANT_FLAGS["baseline"].model_dump() == {
-        "c1_enrich_context": False, "c2_language_sync": False, "c3_robust_retrieval": False}
+        "c1_enrich_context": False, "c2_language_sync": False, "c3_robust_retrieval": False, "language": "vi"}
 
 
 def _make_doc(root: Path) -> Path:
@@ -66,7 +66,8 @@ def test_seed_from_parent_and_index_complete(tmp_path):
 def test_variant_system_config_does_not_mutate_base():
     base = {"rag": {"strategy": "gbc", "enrich_context": True}, "llm": {"model_name": "x"}}
     out = variant_system_config(base, VARIANT_FLAGS["no_c2"])
-    assert out["polybook"] == {"c1_enrich_context": True, "c2_language_sync": False, "c3_robust_retrieval": True}
+    assert out["polybook"] == {"c1_enrich_context": True, "c2_language_sync": False, "c3_robust_retrieval": True,
+                               "language": "vi"}
     assert "enrich_context" not in out["rag"]
     assert base["rag"]["enrich_context"] is True
 

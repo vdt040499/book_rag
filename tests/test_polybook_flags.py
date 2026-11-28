@@ -78,6 +78,10 @@ def test_summary_language():
     off = SimpleNamespace(polybook=PolyBookConfig(c2_language_sync=False), mineru=SimpleNamespace(lang="vi"))
     assert summary_language(on) == "Vietnamese"
     assert summary_language(off) == "English"
+    # mineru.lang is an OCR group ("latin"), not an ISO code: it must not change the C2 language
+    latin = SimpleNamespace(polybook=PolyBookConfig(), mineru=SimpleNamespace(lang="latin"))
+    assert summary_language(latin) == "Vietnamese"
+    assert summary_language(SimpleNamespace(polybook=PolyBookConfig(language="en"), mineru=SimpleNamespace(lang="latin"))) == "English"
 
 
 def test_resolve_enrich_context_reads_polybook():

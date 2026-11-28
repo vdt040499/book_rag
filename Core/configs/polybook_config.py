@@ -17,6 +17,11 @@ class PolyBookConfig(BaseModel):
         default=True,
         description="C2: summaries, KG descriptions and answers follow the document/question language.",
     )
+    language: str = Field(
+        default="vi",
+        description="Document language code used by C2 (independent of mineru.lang, whose values are "
+        "OCR groups such as 'latin' rather than ISO codes).",
+    )
     c3_robust_retrieval: bool = Field(
         default=True, description="C3: retrieval fallbacks and KG noise filtering."
     )
