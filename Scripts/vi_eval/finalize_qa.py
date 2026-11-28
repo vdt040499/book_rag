@@ -82,6 +82,10 @@ def main():
     records, warnings = finalize(drafts, repo_root=Path.cwd())
     for w in warnings:
         print(f"WARNING: {w}")
+    if not records:
+        raise SystemExit(
+            f"0 verified records in {args.drafts}: set \"verified\": true on the reviewed questions first "
+            f"({sum(1 for d in drafts if d.get('verified') is True)} of {len(drafts)} drafts are verified).")
 
     Path(args.out_json).write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
     Path(args.out_yaml).write_text(yaml.safe_dump({

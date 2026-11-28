@@ -184,3 +184,20 @@ def test_resolve_provider():
 
     with pytest.raises(ValueError):
         resolve_provider("openai")
+
+
+def test_finalize_main_refuses_zero_verified(tmp_path, monkeypatch):
+    import json
+    import pytest
+    from Scripts.vi_eval import finalize_qa
+
+    drafts = tmp_path / "drafts"
+    drafts.mkdir()
+    (drafts / "a.json").write_text(json.dumps([{"question": "q", "verified": False}]), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["finalize_qa", "--drafts", str(drafts),
+                                     "--out-json", str(tmp_path / "o.json"), "--out-yaml", str(tmp_path / "o.yaml")])
+    with pytest.raises(SystemExit) as exc:
+        finalize_qa.main()
+    assert "0 verified" in str(exc.value)
+    assert not (tmp_path / "o.json").exists()

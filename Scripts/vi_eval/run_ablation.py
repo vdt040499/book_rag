@@ -183,6 +183,11 @@ class Runner:
         self.vdb_dir_name = (base.get("vdb") or {}).get("vdb_dir_name", "./chroma_db")
         items = json.loads(self.dataset_path.read_text(encoding="utf-8"))
         items = filter_dataset(items, self.docs_filter, self.max_q)
+        if not items:
+            raise SystemExit(
+                f"No questions to run from {self.dataset_path} (docs filter: {self.docs_filter or 'all'}). "
+                "If this is the QA dataset, no draft is marked verified=true yet: review the drafts, "
+                "then rerun finalize_qa.")
         self.docs = sorted({i["doc_uuid"] for i in items})
         self.dataset_name = DATASET_NAME
 

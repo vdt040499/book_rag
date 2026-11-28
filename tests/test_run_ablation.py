@@ -205,3 +205,17 @@ def test_run_before_prepare_raises(tmp_path):
         assert "prepare()" in str(exc)
     else:
         raise AssertionError("expected RuntimeError")
+
+
+def test_prepare_refuses_empty_dataset(tmp_path):
+    import json
+    import pytest
+
+    base = tmp_path / "base.yaml"
+    base.write_text("vdb: {}\n", encoding="utf-8")
+    ds = tmp_path / "ds.json"
+    ds.write_text(json.dumps([{"question": "q", "answer": "a", "doc_uuid": "x", "doc_path": "x.pdf"}]), encoding="utf-8")
+    runner = Runner(base, ds, tmp_path / "out", ["full"], ["not-a-doc"], None, True)
+    with pytest.raises(SystemExit) as exc:
+        runner.prepare()
+    assert "No questions" in str(exc.value)
