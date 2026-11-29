@@ -236,3 +236,34 @@ def test_stale_seed_skip_is_cleared_after_successful_seed(tmp_path):
     runner.status.setdefault("no_c1", {})[f"seed:{doc}"] = {"status": "skipped", "detail": "parent index incomplete"}
     assert runner.seed(step) is True
     assert f"seed:{doc}" not in runner.status["no_c1"]
+
+
+def test_missing_vector_db_is_rebuilt_with_the_vdb_stage(tmp_path):
+    """Resume trap: tree + graph exist but Tree_vdb is missing, so the 'all' stage was skipped by main.py."""
+    calls = []
+    runner = _live_runner(tmp_path, ["full"], None)
+    doc = runner.out / "full" / "book"
+    doc.mkdir(parents=True)
+    (doc / "tree.pkl").write_text("x")
+    (doc / "graph_data.json").write_text("{}")
+
+    def executor(cmd):
+        stage = cmd[cmd.index("--stage") + 1] if "--stage" in cmd else "rag"
+        calls.append((stage, "--no-resume" in cmd))
+        if stage == "vdb":
+            (doc / "Tree_vdb").mkdir()
+        return SimpleNamespace(returncode=0)
+
+    runner.executor = executor
+    runner.run(["index"])
+    assert calls == [("all", False), ("vdb", True)]
+    assert runner.status["full"]["index"]["status"] == "ok"
+    assert runner.status["full"]["index:vdb-retry"]["status"] == "ok"
+
+
+def test_vdb_retry_not_attempted_when_tree_is_missing(tmp_path):
+    calls = []
+    runner = _live_runner(tmp_path, ["full"], _recording_executor(calls))
+    runner.run(["index"])
+    assert calls == [("full", "index")]  # nothing to rebuild: no tree/graph on disk
+    assert runner.status["full"]["index"]["status"] == "failed"

@@ -251,6 +251,11 @@ class Runner:
                 self._forget(step.variant, f"seed:{doc}")
         return all_ok
 
+    def _only_vdb_missing(self, variant: str, doc: str) -> bool:
+        d = self.out / variant / doc
+        return ((d / "tree.pkl").exists() and any(d.glob("graph_data*.json"))
+                and not (d / Path(self.vdb_dir_name).name).exists())
+
     def _incomplete_docs(self, variant: str, check) -> List[str]:
         return [d for d in self.docs if not check(self.out / variant / d)]
 
@@ -293,6 +298,14 @@ class Runner:
                 if ok and not self.dry_run:
                     missing = self._incomplete_docs(
                         variant, lambda d: index_complete(d, self.vdb_dir_name))
+                    # main.py treats "tree + graph (+ kg_vdb)" as a finished "all" stage, so a run killed while the
+                    # tree vector DB was being built is skipped on resume. Rebuild just that stage for those docs.
+                    vdb_only = [d for d in missing if self._only_vdb_missing(variant, d)]
+                    if vdb_only and step.index_stage != "vdb":
+                        self.log(f"[{variant}:index] vector DB missing for {', '.join(vdb_only)}; rebuilding it")
+                        self.execute(variant, "index:vdb-retry", main_cmd(cfg, ds, *index_args("vdb")))
+                        missing = self._incomplete_docs(
+                            variant, lambda d: index_complete(d, self.vdb_dir_name))
                     if missing:
                         self.log(f"[{variant}:index] incomplete index for docs: {', '.join(missing)}")
                         self.record(variant, "index", "failed",
